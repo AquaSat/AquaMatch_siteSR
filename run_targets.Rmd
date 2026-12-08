@@ -206,9 +206,5 @@ library(targets)
 source("src/check_download_only.R")
 source("src/check_version_reuse.R")
 
-# for the purposes of this document, we comment out the following line, as it
-# may take a long time to run depending on configuration settings. Double check
-# configuration before proceeding.
-
 if (check_download_only() && check_version_reuse()) tar_make()
 ```

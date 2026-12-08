@@ -49,7 +49,7 @@ default:
   # If every on/off setting is FALSE, the AquaMatchr package
   # (https://github.com/AquaSat/AquaMatchr) is the easier way to get the
   # published siteSR files.
-  run_QA: TRUE
+  run_QA: FALSE
 
   # date of the QA'd/exported siteSR files: the version to download if `run_QA`
   # is FALSE, otherwise the NEW version date you are creating.
