@@ -67,7 +67,7 @@ retrieve_target <- function(target, id_df, local_folder,
     read_function <- read_rds
   }
   if (file_type == "feather") {
-    read_function <- read_feather
+    read_function <- read_ipc_file
   }
   if (file_type == "csv") {
     read_function <- read_csv

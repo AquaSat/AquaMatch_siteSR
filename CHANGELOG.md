@@ -53,10 +53,10 @@ The bookdown that documents this workflow is in the
   the best `flag_wb`/`flag_fl`, then the medoid, then the lowest `siteSR_id`.
   Groups are built greedily from a deterministic spatial ordering, so that the
   groups are reproducible, using {RANN} for the neighbor search.
-- **Extraction site crosswalk file**
-  (`d_qa_stack/export/siteSR_extraction_site_crosswalk_v[run_date].csv`, new
-  target `e_site_crosswalk_file`, shared with the other `e_export_files` export
-  files): one row for every RS-visible `siteSR_id` with `extraction_siteSR_id`,
+- **Extraction site crosswalk columns**
+  (in `e_export_files/export/siteSR_site_information_v[run_date].csv`, target
+  `e_site_info_file`; filter to `flag_RS_visible == 1` for the crosswalk alone):
+  one row for every RS-visible `siteSR_id` with `extraction_siteSR_id`,
   `n_sites_in_cluster`, `cluster_basis` (waterbody, flowline,
   location_and_type, unclustered), `dist_to_extraction_site_m`, and the NHD
   assignment and shoreline flags and distances at the extraction site
@@ -64,7 +64,7 @@ The bookdown that documents this workflow is in the
   `extraction_dist_to_fl`, `extraction_flag_optical_shoreline`,
   `extraction_flag_thermal_TM/ETM/TIRS_shoreline`). The flags describe the area
   summarized in GEE, so the extraction site's flags apply to every site in the
-  group. Only created when `run_GEE` is TRUE.
+  group. Only populated when `run_GEE` is TRUE.
 - **Pull data are back-joined to all RS-visible sites** (new target
   `d_crosswalk`; `sort_qa_Landsat_data()`). Data are keyed to the extraction
   site, so rows are now duplicated for every visible site in its group.
@@ -72,6 +72,16 @@ The bookdown that documents this workflow is in the
   `flag_grouped_extraction` (1 if more than one site in the group), placed after
   `siteSR_id`. `huc2` is no longer in the data files (it is in the site
   information file); files are still split by the HUC2 of the visible site.
+- **Final siteSR feather files are back-joined to all RS-visible sites**
+  (new target `d_Landsat_feather_files`; `sort_qa_Landsat_data(file_type =
+  "feather")`; `e_Landsat_feather_files`, `e_send_feather_files_to_Drive`,
+  `e_save_feather_drive_info`): one lz4-compressed feather file per mission and
+  DSWE type (`siteSR_{mission}_{DSWE}_{qa_version}.feather`, named as
+  published for v2026-10-29), streamed from the QA'd file with the same
+  back-join as the .csv files, rather than rebuilt from the HUC2 .csv files
+  (replaces `e_make_Landsat_feather_files`). Drive ids are saved in
+  `e_export_files/out/siteSR_Landsat_QA_feather_files_drive_ids_v[qa_version].csv`
+  (previously `d_qa_stack/out/`).
 - **Site information file** (`siteSR_site_information_v[date].csv`, targets
   `e_site_info` and `e_site_info_file`): all sites from
   `a_sites_with_NHD_info` with `flag_RS_visible`, `huc2`, and, for visible sites,
@@ -87,14 +97,130 @@ The bookdown that documents this workflow is in the
   TRUE, so the NHD GeoPackages are removed only after the examples are made.
 - **One combined Earth Engine export per mission group and chunk** summarizes all
   configured DSWE variants (`DSWEcombo1-1a`, etc.), aligned with the lakeSR pull
-  (`c_siteSR_stack/py/run_siteSR_per_pathrow.py`). Downloaded files are split
-  into per-variant files by the new `c_siteSR_stack/src/split_combined_dswe.R`
-  (target `c_split_combined_files`) before collation. Locations are sorted
+  (`c_siteSR_stack/py/run_siteSR_per_pathrow.py`). The combined files are
+  split by DSWE variant during collation (see Changed). Locations are sorted
   spatially before chunking, the hillshadow neighborhood is 100 pixels, the
   LS89 aerosol band (Band 1) is no longer used to screen pixels for unrealistic values, and
   scene-level cloud filtering follows the `cloud_filter` config setting.
+- **Configuration checks when the pipeline is defined**
+  (`src/check_siteSR_config.R`, `_targets.R`): replaces the checks in the
+  `siteSR_config` target. Checks that all on/off settings are TRUE or FALSE,
+  that the version settings are dates, that the settings are not combined in a
+  way that would pair new upstream data with published downstream data, and
+  that the Drive id files exist for the versions that would be downloaded.
+  Stops with an explanation if `update_and_share` is still in `config.yml`.
+- **Check for reuse of published version labels before running the
+  pipeline** (`src/check_version_reuse.R`, `run_targets.Rmd`): for each group
+  the configuration runs, checks whether its version label
+  (`collated_site_version`, the GEE `run_date`, `qa_version`) is already in
+  the Drive id files in this repository, lists any that are, and asks whether
+  to continue; `tar_make()` in `run_targets.Rmd` only runs if none are reused
+  or you answer yes. With `share_to_Drive: TRUE`, continuing overwrites the
+  published files on Google Drive. `src/check_download_only.R` similarly asks
+  whether to continue if every on/off setting is FALSE (the pipeline would
+  only download the published files), and points to the AquaMatchr package,
+  which provides them. The README, `run_targets.Rmd`, and `config.yml` also
+  point to AquaMatchr for users who do not need to re-run the workflow.
+- **`qa_version` configuration setting**: the QA'd .csv files, metadata
+  exports, site information file, and their Drive folder and id file are
+  labeled with `qa_version` rather than the GEE `run_date`, so the QA steps can
+  be re-run (e.g. with different thresholds) without re-running GEE. For this
+  release, `qa_version` is 2026-10-29, so file names are unchanged.
 
 ### Changed
+- **Every Drive id file is labeled with the version of the group that made
+  it** (`a_compile_sites.R`, `b_determine_RS_visibility.R`, `c_siteSR_stack.R`,
+  `src/check_siteSR_config.R`, `.gitignore`): the id files for single targets
+  are now `a_compile_sites/out/{all_site_locations, sites_with_NHD,
+  HUC4_manifest}_drive_id_v{collated_site_version}.csv`,
+  `b_determine_RS_visibility/out/{gee_yml_id, visible_site_id}_v{run_date}.csv`,
+  and `c_siteSR_stack/out/{site_crosswalk, crosswalk_examples}_drive_id_v{run_date}.csv`
+  (read with `pekel_gee_version`), and each lists only that version. Previously
+  each file was rewritten with whatever versions were in the Drive `targets/`
+  folder, so the ids for earlier versions were lost when a new Drive project
+  folder was used. The configuration check stops if the id file for a
+  downloaded target and version does not exist or does not list it. The
+  existing files were renamed for their versions (2026-10-26 and 2026-10-29).
+- **`update_and_share` is replaced by `run_QA` and `share_to_Drive`**
+  (`config.yml`, all group files): running the QA steps locally no longer
+  requires sending files to Google Drive. `run_QA` runs the -d- QA steps
+  locally (or, if FALSE, downloads the published siteSR files for
+  `qa_version`; `run_GEE` requires `run_QA`), and `share_to_Drive` sends the
+  outputs of the groups that run to Drive and saves their Drive ids (sites in
+  -a-, GEE configuration and visible sites in -b-, crosswalk, crosswalk
+  examples and collated files in -c-, siteSR files in -e-). Previously, the
+  -a-, -b-, and -c- groups always uploaded to Drive when they ran. The site
+  information file is now written whenever `run_QA` is TRUE. With `run_GEE:
+  FALSE`, the collated files are only downloaded if `run_QA` is TRUE.
+- **The raw GEE files are downloaded, split, and collated one at a time**
+  (`c_siteSR_stack.R`, `c_siteSR_stack/src/collate_csvs_from_drive.R`, ported
+  from lakeSR): the `c_data_segments`, `c_download_files`, and
+  `c_split_combined_files` targets (and `split_combined_dswe.R`) are replaced
+  by `collate_metadata_from_drive()` (`c_make_collated_metadata`, one branch
+  per mission group) and `collate_sites_from_drive()`
+  (`c_make_collated_point_files`, one branch per mission group and first two
+  digits of the WRS path, collating all DSWE variants from one read of each
+  file). Each raw file is downloaded, its rows are added to the collated
+  files, and it is deleted, so the raw files (~260 GB for v2026-10-29) and the
+  per-variant split files are never all on disk. Raw files already downloaded
+  completely to `c_siteSR_stack/down/{run_date}/{LS457, LS89, metadata}/` by
+  earlier versions of this workflow are read in place and kept. Site files are
+  read ~64 MB at a time. `c_WRS_prefix` now comes from the names of the
+  exported files, and `c_collated_siteSR_files` lists the files returned by
+  the collation targets. Checked against the v2026-10-29 collated files for
+  LS89 WRS paths 000-009 (Landsat 8 and 9, DSWE1 and DSWE1a) and the LS89
+  metadata: identical rows, columns, types, and values.
+- **The collated files are Parquet files** (`c_siteSR_stack/src/`,
+  `d_qa_stack/src/`, `src/read_arrow_file.R`): zstd-compressed Parquet files
+  in row groups of 500,000 rows (~15% smaller than the lz4-compressed feather
+  files in the test above), with identical data. The -d- QA steps and metadata
+  exports read Parquet or feather collated files, so the collated files
+  published as feather files for v2026-10-29 can still be used. The collated
+  files' Drive id file is now named by version
+  (`c_siteSR_stack/out/raw_collated_files_drive_ids_v{run_date}.csv`; the
+  existing file was renamed `..._v2026-10-29.csv`), and when the collated
+  files are downloaded, they are listed by the names in the id file rather
+  than by listing the folder.
+- **QA'd data are streamed into one QA'd file per mission and DSWE type, and
+  streamed into the sorted .csv files** (`d_qa_stack.R`,
+  `d_qa_stack/src/qa_and_document_LS.R`, `sort_qa_Landsat_data.R`, new
+  `stream_arrow_chunks.R`, ported from lakeSR): `qa_and_document_LS()` reads
+  the collated files a chunk of rows at a time and writes
+  `d_qa_stack/qa/siteSR_QA_{mission}_{DSWE}_v{qa_version}.feather` (previously
+  one QA'd file per collated file), and `sort_qa_Landsat_data()` back-joins
+  each chunk to the visible sites and appends it to the .csv, filtering to the
+  extraction sites of the HUC2 in Arrow before the data are loaded into R. 
+  Memory use no longer grows with the size of a mission. `d_qa_files_list` is
+  no longer used. Checked against the published Landsat 4 DSWE1 file: same
+  rows and columns, and the HUC2 files together equal the whole file. Row
+  order within the .csv files differs from earlier versions (rows are ordered
+  by `siteSR_id` within each chunk of the QA'd file).
+- **`prop_clouds` and `prop_hillShadow` are rounded to 4 decimals,
+  `mean_hillShade` to 2 decimals, and `pCount_*` and `flag_*` columns are
+  stored as integers** (`d_qa_stack/src/qa_and_document_LS.R`): proportions
+  describe at most ~50 pixels, so 4 decimals keeps every distinct value;
+  `mean_hillShade` is a mean of integer hillshade values (0-255) over the same
+  pixels. Proportions were previously unrounded, and `mean_hillShade` was
+  rounded with the optical data (3 or 4 decimals). `pCount_ir_glint` is now
+  dropped in the QA step rather than when sorting.
+- **The GEE task wait only counts this run's tasks**
+  (`c_siteSR_stack/py/siteSR_wait_for_completion.py`): previously it counted
+  any queued or running task among the 20 most recent tasks in the EE project,
+  so tasks from other pipelines (e.g. lakeSR) could hold up the siteSR
+  pipeline. It now counts tasks whose description starts with `{proj}_` and
+  ends with `_v{run_date}`, as in the Pekel wait and in lakeSR.
+- **Feather files are read and written with `read_ipc_file()` and
+  `write_ipc_file()`** (`src/export_single_target.R`, `src/retrieve_target.R`,
+  `d_qa_stack/src/`): `read_feather()` is deprecated and `write_feather()`
+  superseded in {arrow} (warnings as of 26.0.1). The files are the same format.
+- The Drive id files for the crosswalk
+  (`c_siteSR_stack/out/site_crosswalk_drive_id_v{run_date}.csv`), the crosswalk examples
+  (`crosswalk_examples_drive_id_v{run_date}.csv`), and the siteSR files
+  (`e_export_files/out/siteSR_qa_files_drive_ids_v*.csv`) are tracked in the
+  repository (they were ignored by `.gitignore`, so the `default`
+  configuration could not retrieve the crosswalk).
+- `config.yml`: the `default` `pekel_gee_version` is 2026-10-29 (was
+  2025-10-29, which does not match any published version).
 - **NHD waterbody and flowline assignment uses NHD Best Resolution for all
   HUC4s** (`a_compile_sites/src/add_NHD_waterbody_to_sites.R`,
   `add_NHD_flowline_to_sites.R`, `a_compile_sites.R`). Previously, NHDPlusV2 was
@@ -143,12 +269,70 @@ The bookdown that documents this workflow is in the
   back-joined to every visible site. When `run_GEE` is FALSE, `d_crosswalk` maps
   each site to itself.
 - **New group `e_export_files.R`**: the export and Drive upload targets moved
-  out of `d_qa_stack.R` (renamed `d_` to `e_`) and are only built when
-  `update_and_share` is TRUE.
+  out of `d_qa_stack.R` (renamed `d_` to `e_`); the site information file is
+  built when `run_QA` is TRUE and the uploads when `share_to_Drive` is TRUE.
 - `run_targets.Rmd` package installer now includes `RANN`, `googledrive`,
   `data.table`, `dataRetrieval`, `curl`, `ggrepel`, `viridis`, and `stringi`.
 
 ### Fixed
+- **Re-running the Pekel step without re-compiling locations failed**
+  (`compile_locations: FALSE`, `run_pekel: TRUE`; `a_compile_sites.R`):
+  `b_pekel_locs` depended on `a_save_all_site_locs_local`, and read the
+  `a_compile_sites/out/a_all_site_locations.csv` file it writes, which only
+  existed when the sites were compiled. `a_save_all_site_locs_local` now
+  writes this file from the retrieved sites.
+- **Re-running GEE without re-running the Pekel step used the published GEE
+  settings** (`run_pekel: FALSE`, `run_GEE: TRUE`;
+  `b_determine_RS_visibility.R`): `b_yml` was the published GEE configuration
+  for `pekel_gee_version` rather than `gee_config.yml`, so changes to the GEE
+  settings (and the new `run_date`) were not used, and
+  `b_determine_RS_visibility/run/yml.csv`, which the GEE scripts read, was not
+  written. `b_yml` is now made from `gee_config.yml` in this configuration,
+  with the published visible sites for `pekel_gee_version`; with
+  `share_to_Drive: TRUE`, both are saved to Drive under the new `run_date`
+  (new target `b_visible_site_Drive_id_update`) so they can be retrieved when
+  `run_GEE` is FALSE. When `run_pekel` is FALSE, the configuration check
+  (`src/check_siteSR_config.R`) now stops if the visible sites (and, when
+  `run_GEE` is also FALSE, the GEE settings) for `pekel_gee_version` are not
+  listed in the Drive id files in `b_determine_RS_visibility/out/`.
+- **The NHD manifest was not available when `compile_locations` is FALSE and
+  `run_GEE` is TRUE** (`a_compile_sites.R`, `src/check_siteSR_config.R`): the
+  site-grouping examples (`c_crosswalk_examples`) need `a_HUC4_manifest`, which
+  was only made locally when the sites were compiled. The manifest is now
+  saved to Drive with the sites (new targets `a_export_HUC4_manifest` and
+  `a_HUC4_manifest_Drive_id`, Drive ids in
+  `a_compile_sites/out/HUC4_manifest_drive_id_v{collated_site_version}.csv`) and retrieved for
+  `collated_site_version` when `compile_locations` is FALSE and `run_GEE` is
+  TRUE. The configuration check stops if the manifest for that version is not
+  in the id file.
+- **Interrupted Drive downloads left empty or partial files that were never
+  re-downloaded** (new `src/download_drive_file.R`;
+  `src/download_csvs_from_drive.R`, `src/retrieve_data.R`,
+  `c_siteSR_stack/src/collate_csvs_from_drive.R`): files were downloaded with
+  `try(drive_download(..., overwrite = FALSE))`, so a download that was
+  interrupted left a partial file that every later run skipped (lakeSR found 41
+  such files in its v2026-10-29 download). Files are now downloaded to a
+  temporary name and renamed when they match their size on Drive, are retried
+  up to 3 times, and the target stops if a file still does not match; complete
+  local copies are not downloaded again. When Drive has more than one file with
+  the same name, the most recent is used, and files that are empty on Drive are
+  skipped with a warning. This applies to the Pekel downloads, the raw GEE
+  files, and downloads of published files. None of the local v2026-10-29 raw
+  GEE (2,779) or Pekel (768) downloads were empty or truncated.
+- **Exported metadata was not filtered for image quality**
+  (`d_qa_stack/src/prep_LS_metadata_for_export.R`): the filter
+  `data[image_qual_name >= 8]` compared the column name (text) to 8 and its
+  result was not saved, so scenes with image quality < 8 were included in the
+  `siteSR_collated_metadata_*.csv` exports. Those scenes are now dropped
+  (11,788 of 361,255 LS457 scenes and 45 of 172,374 LS89 scenes for
+  v2026-10-29); site data were already filtered for image quality in the QA
+  step.
+- **Landsat 9 optical data are rounded to 5 decimals**
+  (`d_qa_stack/src/qa_and_document_LS.R`): the 14-bit OLI-2 sensor was rounded
+  to 4 decimals like Landsat 8; it is now rounded to 5 decimals, as described
+  in the AquaMatch_lakeSR bookdown.
+- `a_sites_with_NHD_Drive_id` depended on `a_export_sites`, which is not a
+  target; it now depends on `a_export_sites_with_NHD`.
 - Feather file creation (`e_make_Landsat_feather_files`) tested
   `length(fns_dswe > 1)` instead of `length(fns_dswe) > 1`, and its single-file
   branch read an undefined `fn`.
@@ -198,13 +382,14 @@ The bookdown that documents this workflow is in the
   dropped from the exported data (#39, #40).
 - **Optical data rounding now follows radiometric resolution and is applied
   before the NIR/SWIR filter** (`d_qa_stack/src/qa_and_document_LS.R`):
-  optical data are rounded to 3 decimals for Landsat 4/5/7 and 4 decimals for
-  Landsat 8/9 (previously 3 decimals for all missions, which produced exact 0
+  optical data are rounded to 3 decimals for Landsat 4/5/7, 4 decimals for
+  Landsat 8, and 5 decimals for Landsat 9 (previously 3 decimals for all
+  missions, which produced exact 0
   Nir values for ~2-3% of Landsat 8/9 records and broke ratio-based band math).
   Thermal data remain at 2 decimals for all missions. Rounding now happens
   before the NIR/SWIR filter, so the filter is applied to published values.
   Landsat 8/9 optical values differ at the fourth decimal from previous
-  releases. See the AquaMatch_lakeSR bookdown (`04-Landsat_C2_SRST.Rmd`,
+  releases, and Landsat 9 values carry a fifth decimal. See the AquaMatch_lakeSR bookdown (`04-Landsat_C2_SRST.Rmd`,
   `06-post_hoc_qa.Rmd`) for details and caveats.
 
 ## [v2026-01-28] - 2026-01-28

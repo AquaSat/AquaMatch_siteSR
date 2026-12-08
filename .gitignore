@@ -19,25 +19,32 @@ _targets/
 a_compile_sites/mid/*
 a_compile_sites/out/*
 a_compile_sites/nhd/*
-!a_compile_sites/out/all_site_locations_drive_id.csv
-!a_compile_sites/out/sites_with_NHD_drive_id.csv
+!a_compile_sites/out/all_site_locations_drive_id_v*.csv
+!a_compile_sites/out/sites_with_NHD_drive_id_v*.csv
+!a_compile_sites/out/HUC4_manifest_drive_id_v*.csv
 
 b_determine_RS_visibility/mid/*
 b_determine_RS_visibility/down/*
 b_determine_RS_visibility/run/*
 b_determine_RS_visibility/out/*
-!b_determine_RS_visibility/out/gee_yml_id.csv
-!b_determine_RS_visibility/out/visible_site_id.csv
+!b_determine_RS_visibility/out/gee_yml_id_v*.csv
+!b_determine_RS_visibility/out/visible_site_id_v*.csv
 
 
 c_siteSR_stack/down/*
 c_siteSR_stack/out/*
 c_siteSR_stack/run/*
-!c_siteSR_stack/out/raw_collated_files_drive_ids.csv
+!c_siteSR_stack/out/raw_collated_files_drive_ids_v*.csv
+!c_siteSR_stack/out/site_crosswalk_drive_id_v*.csv
+!c_siteSR_stack/out/crosswalk_examples_drive_id_v*.csv
 
 d_qa_stack/qa/*
 d_qa_stack/out/*
 d_qa_stack/export/*
+e_export_files/out/*
+e_export_files/export/*
+!e_export_files/out/siteSR_qa_files_drive_ids_v*.csv
+!e_export_files/out/siteSR_Landsat_QA_feather_files_drive_ids_v*.csv
 !d_qa_stack/out/siteSR_qa_files_drive_ids_v2025-06-06.csv
 !d_qa_stack/out/siteSR_Landsat_QA_feather_files_drive_ids_v2025-06-06.csv
 

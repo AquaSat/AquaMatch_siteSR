@@ -4,19 +4,25 @@
 #' This function filters metadata columns and optionally stores the file
 #' in a version other than .feather. 
 #'
-#' @param file file path to feather file to be updated and prepared for export.
-#' File name must include `metadata`.
+#' @param file file path to the collated metadata file (Parquet, or feather for
+#' versions published for v2026-10-29 and earlier) to be updated and prepared 
+#' for export. File name must include `metadata`.
 #' @param file_type output file type (either "csv" or "feather")
 #' @param gee_identifier date string formatted yyyy-mm-dd used to version the
 #' original gee pull. This is set in the general configuration yaml under 
 #' `pekel_gee_version`
-#' @param out_path Directory where updated files should be saved. 
+#' @param qa_identifier date string formatted yyyy-mm-dd used to version the 
+#' qa process. This is set in the general configuration yaml under `qa_version`
+#' @param out_path Directory where updated files should be saved (created if it
+#' doesn't exist). 
 #' 
-#' @returns full relative file path of saved file.
+#' @returns full relative file path of saved file 
+#' (e.g. `siteSR_collated_metadata_LS457_v{qa_identifier}.csv`).
 #' 
 prep_LS_metadata_for_export <- function(file, 
                                         file_type, 
                                         gee_identifier,
+                                        qa_identifier,
                                         out_path) {
   
   # make sure file type is accepted
@@ -29,7 +35,7 @@ prep_LS_metadata_for_export <- function(file,
          without a valid DSWE type or `metadata` in the file name.")
   }
   
-  data <- read_feather(file)
+  data <- read_arrow_file(file)
   # use set to silence warnings and increase efficiency
   setDT(data)
   
@@ -44,7 +50,7 @@ prep_LS_metadata_for_export <- function(file,
     "IMAGE_QUALITY_OLI"
   }
   
-  data[image_qual_name >= 8]
+  data <- data[get(image_qual_name) >= 8]
   
   # we'll export a handful of columns of the metadata that may be useful in 
   # diagnostics/modeling
@@ -73,21 +79,24 @@ prep_LS_metadata_for_export <- function(file,
   # make ext
   ext <- paste0(".", file_type)
   
-  # do some string-replace to create the new fn
+  # do some string-replace to create the new fn (collated files are Parquet
+  # files, or feather files for versions published for v2026-10-29 and earlier)
   out_fn <- str_replace(fn, 
-                paste0(gee_identifier, ".feather"), 
-                paste0("v", gee_identifier, ext)) 
+                        paste0(gee_identifier, "\\.(feather|parquet)$"), 
+                        paste0("v", qa_identifier, ext)) 
   
-  # store the new file path
+  # store the new file path, making sure out_path exists (both metadata 
+  # exports may be made at once)
+  dir.create(out_path, recursive = TRUE, showWarnings = FALSE)
   full_file_path <- file.path(out_path, out_fn)
   
   if (file_type == "csv") {
     fwrite(data, full_file_path)
   }
   if (file_type == "feather") {
-    write_feather(data,
-                  full_file_path,
-                  compression = "lz4")
+    write_ipc_file(data,
+                   full_file_path,
+                   compression = "lz4")
   }
   
   full_file_path

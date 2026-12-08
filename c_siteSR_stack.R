@@ -67,31 +67,6 @@ if (config::get(config = general_config)$run_GEE) {
       packages = c("tidyverse", "sf", "RANN", "tigris")
     ),
     
-    # export the examples for use in the lakeSR bookdown
-    tar_target(
-      name = c_export_crosswalk_examples,
-      command = {
-        export_single_target(target = c_crosswalk_examples,
-                             drive_path = check_targets_drive,
-                             google_email = b_yml$google_email,
-                             date_stamp = b_yml$run_date)
-      },
-      packages = c("tidyverse", "googledrive"),
-      deployment = "main"
-    ),
-    
-    tar_target(
-      name = c_crosswalk_examples_Drive_id,
-      command = {
-        get_file_ids(google_email = b_yml$google_email,
-                     drive_folder = check_targets_drive,
-                     file_path = "c_siteSR_stack/out/crosswalk_examples_drive_id.csv",
-                     depend = c_export_crosswalk_examples,
-                     filter_by = "c_crosswalk_examples")
-      },
-      packages = c("tidyverse", "googledrive")
-    ),
-    
     # the sites that are sent to EE: one site per group, with the same columns 
     # as b_visible_sites
     tar_target(
@@ -105,8 +80,6 @@ if (config::get(config = general_config)$run_GEE) {
       name = c_store_visible_sites_for_GEE,
       command = write_csv(c_extraction_sites, "c_siteSR_stack/run/visible_locs_with_WRS.csv")
     ),
-    
-    
     
     # make siteSR pull ----------------------------------------------
     
@@ -198,9 +171,9 @@ if (config::get(config = general_config)$run_GEE) {
     ),
     
     
-    # download/collated siteSR stacks -----------------------------------------
+    # download/collate siteSR stacks ------------------------------------------
     
-    # download siteSR files
+    # list the GEE export files on Drive
     tar_target(
       name = c_siteSR_contents,
       command = {
@@ -211,17 +184,10 @@ if (config::get(config = general_config)$run_GEE) {
         # create the folder path as proj_folder and run_date
         drive_folder <- paste0(b_yml$proj_parent_folder, b_yml$proj_folder, "_v", b_yml$run_date)
         # get a list of files in the project file
-        drive_ls(path = drive_folder) %>% 
-          select(name, id)
+        # (keep the full dribble: the file sizes are used to check the downloads)
+        drive_ls(path = drive_folder)
       },
       packages = c("tidyverse", "googledrive")
-    ), 
-    
-    # target with list of data segments:
-    tar_target(
-      name = c_data_segments,
-      command = c("metadata", "LS457", "LS89"),
-      deployment = "main"
     ),
     
     # set mission groups
@@ -248,135 +214,180 @@ if (config::get(config = general_config)$run_GEE) {
         dswe
       },
       deployment = "main"
-    ), 
-    
-    # download all files, branched by data segments
-    tar_target(
-      name = c_download_files,
-      command = download_csvs_from_drive(local_folder = "c_siteSR_stack/down/",
-                                         file_type = c_data_segments,
-                                         drive_contents = c_siteSR_contents,
-                                         yml = b_yml,
-                                         depends = c_check_dir_structure),
-      packages = c("tidyverse", "googledrive"),
-      pattern = map(c_data_segments)
     ),
-    
-    # the GEE pull exports one site file per mission group and chunk with all
-    # DSWE variants ("_DSWEcombo"); split these into one file per DSWE variant
-    # (in the same folder), which are what is collated below
-    tar_target(
-      name = c_split_combined_files,
-      command = split_combined_dswe_files(
-        directory = file.path("c_siteSR_stack/down", b_yml$run_date, c_mission_groups),
-        depends = c_download_files),
-      packages = c("tidyverse", "data.table"),
-      pattern = map(c_mission_groups),
-      deployment = "main"
-    ),
-    
-    # collate all files - these end up being pretty big without filtering, so we 
-    # need to break them up as metadata, then site pulls. The site pulls also need
-    # to be split by dswe type and mission, otherwise the files are too big for R
-    # to handle
-    
-    # make metadata file - this doesn't require filtering of dswe or mission
-    tar_target(
-      name = c_make_collated_metadata,
-      command = collate_csvs_from_drive(file_type = "metadata",
-                                        yml = b_yml,
-                                        dswe = NULL,
-                                        separate_missions = FALSE,
-                                        depends = c_download_files),
-      packages = c("data.table", "tidyverse", "arrow")
-    ),
-    
-    # make target of first two digits of PR - LS7 is too large to only subset
-    # by mission group and dswe, so apply to all missions.
+
+    # make target of first two digits of the WRS path - the site data are too
+    # large to collate without further subset (especially LS5 and LS7). These
+    # are taken from the names of the exported files, so every prefix has files
     tar_target(
       name = c_WRS_prefix,
-      command = unique(str_sub(b_WRS_pathrows, 1, 2))
-    ),
-    
-    tar_target(
-      name = c_make_collated_point_files,
-      command = collate_csvs_from_drive(file_type = c_mission_groups,
-                                        yml = b_yml,
-                                        WRS_prefix = c_WRS_prefix,
-                                        dswe = c_dswe_types,
-                                        separate_missions = TRUE,
-                                        depends = c_split_combined_files),
-      packages = c("data.table", "tidyverse", "arrow"),
-      pattern = cross(c_mission_groups, c_dswe_types, c_WRS_prefix),
+      command = c_siteSR_contents %>%
+        filter(grepl("\\.csv$", name), !grepl("metadata", name)) %>%
+        pull(name) %>%
+        str_extract("(?<=_)\\d{6}(?=_)") %>%
+        str_sub(1, 2) %>%
+        unique() %>%
+        sort(),
       deployment = "main"
     ),
-    
-    # Save collated files to Drive, create csv with ids -----------------------
-    
-    # get list of files to save to drive
+
+    # The raw files are downloaded one at a time, their rows are added to the
+    # collated files, and each raw file is deleted once read, so the raw files
+    # (~260 GB for v2026-10-29) are never all on disk at once. Re-running these
+    # targets downloads the raw files again, unless complete copies are in the
+    # folders used by earlier versions of this workflow
+    # (c_siteSR_stack/down/{run_date}/{LS457, LS89, metadata}/), which are read
+    # in place and kept. See c_siteSR_stack/src/collate_csvs_from_drive.R.
+
+    # metadata files, one collated file per mission group
+    tar_target(
+      name = c_make_collated_metadata,
+      command = collate_metadata_from_drive(drive_contents = c_siteSR_contents,
+                                            mission_group = c_mission_groups,
+                                            yml = b_yml,
+                                            depends = c_check_dir_structure),
+      packages = c("data.table", "tidyverse", "arrow", "googledrive"),
+      pattern = map(c_mission_groups)
+    ),
+
+    # site files, one collated file per mission, WRS path prefix, and DSWE
+    # variant (all DSWE variants are collated from one read of each file)
+    tar_target(
+      name = c_make_collated_point_files,
+      command = collate_sites_from_drive(drive_contents = c_siteSR_contents,
+                                         mission_group = c_mission_groups,
+                                         WRS_prefix = c_WRS_prefix,
+                                         dswe = c_dswe_types,
+                                         yml = b_yml,
+                                         depends = c_check_dir_structure),
+      packages = c("data.table", "tidyverse", "arrow", "googledrive"),
+      pattern = cross(c_mission_groups, c_WRS_prefix)
+    ),
+
+    # list of the collated files (sent to Drive in admin updates)
     tar_files(
       name = c_collated_siteSR_files,
-      command = {
-        c_make_collated_metadata
-        c_make_collated_point_files
-        list.files(file.path("c_siteSR_stack/mid/",
-                             b_yml$run_date),
-                   full.names = TRUE)
-      }
-    ),
-    
-    tar_target(
-      name = c_check_Drive_collated_folder,
-      command =  {
-        check_drive_parent_folder
-        tryCatch({
-          drive_auth(b_yml$google_email)
-          if (b_yml$proj_parent_folder != "") {
-            parent_folder <- b_yml$proj_parent_folder
-            version_path <- paste0(b_yml$proj_parent_folder,
-                                   paste0("collated_raw_v", b_yml$run_date, "/"))
-            
-          } else {
-            parent_folder <- b_yml$proj_folder
-            version_path <- paste0(b_yml$proj_folder,
-                                   paste0("collated_raw_v", b_yml$run_date, "/"))
-          }
-          # check for doubles!
-          drive_ls(version_path)
-        }, error = function(e) {
-          # if there is an error, check both the 'collated_raw' folder and the 'version'
-          # folder
-          drive_mkdir(path = parent_folder, name = paste0("collated_raw_v", b_yml$run_date))
-        })
-        return(version_path)
-      },
-      packages = "googledrive",
-      cue = tar_cue("always")
-    ),
-    
-    tar_target(
-      name = c_send_collated_files_to_drive,
-      command = export_single_file(file_path = c_collated_siteSR_files,
-                                   drive_path = c_check_Drive_collated_folder,
-                                   google_email = b_yml$google_email),
-      packages = c("tidyverse", "googledrive"),
-      pattern = c_collated_siteSR_files
-    ),
-    
-    tar_target(
-      name = c_save_collated_Drive_info,
-      command = {
-        drive_ids <- c_send_collated_files_to_drive %>%
-          select(name, id)
-        write_csv(drive_ids,
-                  "c_siteSR_stack/out/raw_collated_files_drive_ids.csv")
-        drive_ids
-      },
-      packages = c("tidyverse", "googledrive")
+      command = c(c_make_collated_metadata, c_make_collated_point_files)
     )
-    
+
   )
+
+  # Admin updates only: send the crosswalk, crosswalk examples, and collated
+  # files to Drive ------------------------------------------------------------
   
+  # (the Drive id files are saved in this repository, and are used to retrieve
+  # these files when `run_GEE` is FALSE, and by the lakeSR bookdown for the
+  # crosswalk examples)
+  if (config::get(config = general_config)$share_to_Drive) {
+    
+    c_siteSR_stack <- c(c_siteSR_stack, list(
+      
+      # save the crosswalk to Drive so that it can be retrieved when run_GEE is FALSE
+      tar_target(
+        name = c_export_site_crosswalk,
+        command = {
+          export_single_target(target = c_site_crosswalk,
+                               drive_path = check_targets_drive,
+                               google_email = b_yml$google_email,
+                               date_stamp = b_yml$run_date)
+        },
+        packages = c("tidyverse", "googledrive"),
+        deployment = "main"
+      ),
+
+      tar_target(
+        name = c_site_crosswalk_Drive_id,
+        command = {
+          get_file_ids(google_email = b_yml$google_email,
+                       drive_folder = check_targets_drive,
+                       file_path = paste0("c_siteSR_stack/out/site_crosswalk_drive_id_v", b_yml$run_date, ".csv"),
+                       depend = c_export_site_crosswalk,
+                       filter_by = paste0("c_site_crosswalk_v", b_yml$run_date))
+        },
+        packages = c("tidyverse", "googledrive")
+      ),
+
+      # export the examples for use in the lakeSR bookdown
+      tar_target(
+        name = c_export_crosswalk_examples,
+        command = {
+          export_single_target(target = c_crosswalk_examples,
+                               drive_path = check_targets_drive,
+                               google_email = b_yml$google_email,
+                               date_stamp = b_yml$run_date)
+        },
+        packages = c("tidyverse", "googledrive"),
+        deployment = "main"
+      ),
+
+      tar_target(
+        name = c_crosswalk_examples_Drive_id,
+        command = {
+          get_file_ids(google_email = b_yml$google_email,
+                       drive_folder = check_targets_drive,
+                       file_path = paste0("c_siteSR_stack/out/crosswalk_examples_drive_id_v", b_yml$run_date, ".csv"),
+                       depend = c_export_crosswalk_examples,
+                       filter_by = paste0("c_crosswalk_examples_v", b_yml$run_date))
+        },
+        packages = c("tidyverse", "googledrive")
+      ),
+
+      tar_target(
+        name = c_check_Drive_collated_folder,
+        command =  {
+          check_drive_parent_folder
+          tryCatch({
+            drive_auth(b_yml$google_email)
+            if (b_yml$proj_parent_folder != "") {
+              parent_folder <- b_yml$proj_parent_folder
+              version_path <- paste0(b_yml$proj_parent_folder,
+                                     paste0("collated_raw_v", b_yml$run_date, "/"))
+            
+            } else {
+              parent_folder <- b_yml$proj_folder
+              version_path <- paste0(b_yml$proj_folder,
+                                     paste0("collated_raw_v", b_yml$run_date, "/"))
+            }
+            # check for doubles!
+            drive_ls(version_path)
+          }, error = function(e) {
+            # if there is an error, check both the 'collated_raw' folder and the 'version'
+            # folder
+            drive_mkdir(path = parent_folder, name = paste0("collated_raw_v", b_yml$run_date))
+          })
+          return(version_path)
+        },
+        packages = "googledrive",
+        cue = tar_cue("always")
+      ),
+
+      tar_target(
+        name = c_send_collated_files_to_drive,
+        command = export_single_file(file_path = c_collated_siteSR_files,
+                                     drive_path = c_check_Drive_collated_folder,
+                                     google_email = b_yml$google_email),
+        packages = c("tidyverse", "googledrive"),
+        pattern = c_collated_siteSR_files
+      ),
+
+      tar_target(
+        name = c_save_collated_Drive_info,
+        command = {
+          drive_ids <- c_send_collated_files_to_drive %>%
+            select(name, id)
+          write_csv(drive_ids,
+                    paste0("c_siteSR_stack/out/raw_collated_files_drive_ids_v",
+                           b_yml$run_date,
+                           ".csv"))
+          drive_ids
+        },
+        packages = c("tidyverse", "googledrive")
+      )
+      
+    ))
+    
+  }
+
 } else {
   
   c_siteSR_stack <- list(
@@ -395,44 +406,83 @@ if (config::get(config = general_config)$run_GEE) {
       cue = tar_cue("always")
     ),
     
-    # the previously-collated siteSR files were acquired for all RS-visible sites
+    # retrieve the crosswalk of every RS-visible siteSR_id to the site that was
+    # sent to EE from the previous run (stored on Drive)
+    tar_file_read(
+      name = c_site_crosswalk_Drive_id,
+      command = paste0("c_siteSR_stack/out/site_crosswalk_drive_id_v",
+                       siteSR_config$pekel_gee_version,
+                       ".csv"),
+      read = read_csv(!!.x),
+      cue = tar_cue("always")
+    ),
+    
+    tar_target(
+      name = c_site_crosswalk,
+      command = retrieve_target(target = "c_site_crosswalk",
+                                id_df = c_site_crosswalk_Drive_id,
+                                local_folder = "c_siteSR_stack/out/",
+                                google_email = siteSR_config$google_email,
+                                date_stamp = paste0("v", siteSR_config$pekel_gee_version),
+                                file_type = "rds"),
+      packages = c("tidyverse", "googledrive")
+    ),
+    
+    # the previously-collated siteSR files were acquired for the extraction sites
     tar_target(
       name = c_extraction_sites,
-      command = b_visible_sites
-    ),
-    
-    tar_file_read(
-      name = c_save_collated_Drive_info,
-      command = "c_siteSR_stack/out/raw_collated_files_drive_ids.csv",
-      read = read_csv(!!.x)
-    ),
-    
-    tar_target(
-      name = c_download_siteSR_files,
-      command = {
-        c_check_dir_structure
-        retrieve_data(id_df = c_save_collated_Drive_info, 
-                      local_folder = paste0("c_siteSR_stack/mid/",
-                                            siteSR_config$pekel_gee_version), 
-                      google_email = siteSR_config$google_email)
-      },
-      packages = c("tidyverse", "googledrive"),
-      pattern = c_save_collated_Drive_info
-    ),
-    
-    tar_files(
-      name = c_collated_siteSR_files,      
-      command = {
-        c_download_siteSR_files
-        list.files(path = paste0("c_siteSR_stack/mid/",
-                                 siteSR_config$pekel_gee_version), 
-                   full.names = TRUE)
-      }
+      command = b_visible_sites %>% 
+        filter(id %in% c_site_crosswalk$extraction_siteSR_id)
     )
-    
+
   )
-  
+
+  # if running the QA steps locally, grab the Drive info, download the collated
+  # files, and store the list of files as a target. Otherwise, the -d- group
+  # downloads the published siteSR files.
+  if (config::get(config = general_config)$run_QA) {
+
+    c_siteSR_stack <- c(c_siteSR_stack, list(
+
+      tar_file_read(
+        name = c_save_collated_Drive_info,
+        command = paste0("c_siteSR_stack/out/raw_collated_files_drive_ids_v",
+                         siteSR_config$pekel_gee_version,
+                         ".csv"),
+        read = read_csv(!!.x),
+        cue = tar_cue("always")
+      ),
+
+      tar_target(
+        name = c_download_siteSR_files,
+        command = {
+          c_check_dir_structure
+          retrieve_data(id_df = c_save_collated_Drive_info,
+                        local_folder = file.path("c_siteSR_stack/mid",
+                                                 siteSR_config$pekel_gee_version),
+                        google_email = siteSR_config$google_email,
+                        version_date = siteSR_config$pekel_gee_version)
+        },
+        packages = c("tidyverse", "googledrive"),
+        pattern = map(c_save_collated_Drive_info)
+      ),
+
+      tar_files(
+        name = c_collated_siteSR_files,
+        command = {
+          c_download_siteSR_files
+          # the downloaded files, by name, so that any collated files made
+          # locally for this version are not also listed
+          c_save_collated_Drive_info %>%
+            filter(grepl(siteSR_config$pekel_gee_version, name, fixed = TRUE)) %>%
+            pull(name) %>%
+            file.path("c_siteSR_stack/mid", siteSR_config$pekel_gee_version, .)
+        }
+      )
+
+    ))
+
+  }
+
 }
-
-
 

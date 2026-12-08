@@ -295,40 +295,12 @@ if (config::get(config = general_config)$compile_locations) {
       packages = c("data.table", "tidyverse", "sf", "targets")
     ), 
     
-    # save this as a .rds file in drive
-    tar_target(
-      name = a_save_all_site_locs_drive,
-      command = {
-        export_single_target(target = a_all_site_locations,
-                             drive_path = check_targets_drive,
-                             stable = FALSE,
-                             google_email = siteSR_config$google_email,
-                             date_stamp = siteSR_config$collated_site_version,
-                             file_type = "rds")
-      },
-      packages = c("tidyverse", "googledrive"),
-      cue = tar_cue("always")
-    ),
-    
     # save this as a .csv file locally for GEE run
     tar_target(
       name = a_save_all_site_locs_local,
       command = a_all_site_locations %>% 
         st_drop_geometry() %>% 
         write_csv(., "a_compile_sites/out/a_all_site_locations.csv")
-    ),
-    
-    # get the drive id info
-    tar_target(
-      name = a_all_site_locs_Drive_id,
-      command = {
-        get_file_ids(google_email = siteSR_config$google_email,
-                     drive_folder = check_targets_drive, 
-                     file_path = "a_compile_sites/out/all_site_locations_drive_id.csv", 
-                     depend = list(a_save_all_site_locs_local, a_save_all_site_locs_drive),
-                     filter_by = "a_all_site_locations")
-      },
-      packages = c("tidyverse", "googledrive")
     ),
     
     # Associate location with NHD waterbody and flowline ------------------------
@@ -614,38 +586,108 @@ if (config::get(config = general_config)$compile_locations) {
         unlink(gpkgs)
         length(gpkgs)
       }
-    ),
-    
-    # save this target as an .RDS in Drive
-    tar_target(
-      name = a_export_sites_with_NHD,
-      command = {
-        check_targets_drive
-        export_single_target(target = a_sites_with_NHD_info,
-                             drive_path = check_targets_drive,
-                             stable = FALSE,
-                             google_email = siteSR_config$google_email,
-                             date_stamp = siteSR_config$collated_site_version,
-                             file_type = "rds")
-      },
-      packages = c("tidyverse", "googledrive"),
-      cue = tar_cue("always")
-    ),
-    
-    tar_target(
-      name = a_sites_with_NHD_Drive_id,
-      command = {
-        a_export_sites_with_NHD
-        get_file_ids(google_email = siteSR_config$google_email,
-                     drive_folder = check_targets_drive,
-                     file_path = "a_compile_sites/out/sites_with_NHD_drive_id.csv",
-                     depend = a_export_sites,
-                     filter_by = "a_sites_with_NHD_info")
-      },
-      packages = c("tidyverse", "googledrive")
     )
     
   )
+  
+  # Admin updates only: save the sites to Drive -----------------------------
+  
+  # (the a_*_Drive_id files are saved in this repository, and are used to
+  # retrieve the sites when `compile_locations` is FALSE)
+  if (config::get(config = general_config)$share_to_Drive) {
+    
+    a_compile_sites <- c(a_compile_sites, list(
+      
+      # save this as a .rds file in drive
+      tar_target(
+        name = a_save_all_site_locs_drive,
+        command = {
+          export_single_target(target = a_all_site_locations,
+                               drive_path = check_targets_drive,
+                               stable = FALSE,
+                               google_email = siteSR_config$google_email,
+                               date_stamp = siteSR_config$collated_site_version,
+                               file_type = "rds")
+        },
+        packages = c("tidyverse", "googledrive"),
+        cue = tar_cue("always")
+      ),
+
+      # get the drive id info
+      tar_target(
+        name = a_all_site_locs_Drive_id,
+        command = {
+          get_file_ids(google_email = siteSR_config$google_email,
+                       drive_folder = check_targets_drive, 
+                       file_path = paste0("a_compile_sites/out/all_site_locations_drive_id_v", siteSR_config$collated_site_version, ".csv"), 
+                       depend = a_save_all_site_locs_drive,
+                       filter_by = paste0("a_all_site_locations_v", siteSR_config$collated_site_version))
+        },
+        packages = c("tidyverse", "googledrive")
+      ),
+
+      # save this target as an .RDS in Drive
+      tar_target(
+        name = a_export_sites_with_NHD,
+        command = {
+          check_targets_drive
+          export_single_target(target = a_sites_with_NHD_info,
+                               drive_path = check_targets_drive,
+                               stable = FALSE,
+                               google_email = siteSR_config$google_email,
+                               date_stamp = siteSR_config$collated_site_version,
+                               file_type = "rds")
+        },
+        packages = c("tidyverse", "googledrive"),
+        cue = tar_cue("always")
+      ),
+
+      tar_target(
+        name = a_sites_with_NHD_Drive_id,
+        command = {
+          a_export_sites_with_NHD
+          get_file_ids(google_email = siteSR_config$google_email,
+                       drive_folder = check_targets_drive,
+                       file_path = paste0("a_compile_sites/out/sites_with_NHD_drive_id_v", siteSR_config$collated_site_version, ".csv"),
+                       depend = a_export_sites_with_NHD,
+                       filter_by = paste0("a_sites_with_NHD_info_v", siteSR_config$collated_site_version))
+        },
+        packages = c("tidyverse", "googledrive")
+      ),
+
+      # save the NHD manifest to Drive: when `compile_locations` is FALSE and
+      # `run_GEE` is TRUE, the site-grouping examples (`c_crosswalk_examples`)
+      # download the same NHD GeoPackages that were used to attribute the sites
+      tar_target(
+        name = a_export_HUC4_manifest,
+        command = {
+          check_targets_drive
+          export_single_target(target = a_HUC4_manifest,
+                               drive_path = check_targets_drive,
+                               stable = FALSE,
+                               google_email = siteSR_config$google_email,
+                               date_stamp = siteSR_config$collated_site_version,
+                               file_type = "rds")
+        },
+        packages = c("tidyverse", "googledrive"),
+        cue = tar_cue("always")
+      ),
+
+      tar_target(
+        name = a_HUC4_manifest_Drive_id,
+        command = {
+          get_file_ids(google_email = siteSR_config$google_email,
+                       drive_folder = check_targets_drive,
+                       file_path = paste0("a_compile_sites/out/HUC4_manifest_drive_id_v", siteSR_config$collated_site_version, ".csv"),
+                       depend = a_export_HUC4_manifest,
+                       filter_by = paste0("a_HUC4_manifest_v", siteSR_config$collated_site_version))
+        },
+        packages = c("tidyverse", "googledrive")
+      )
+
+    ))
+    
+  }
   
 } else {
   
@@ -655,7 +697,9 @@ if (config::get(config = general_config)$compile_locations) {
     # locs w/o NHD attribution
     tar_file_read(
       name = a_all_site_locs_Drive_id,
-      command = "a_compile_sites/out/all_site_locations_drive_id.csv",
+      command = paste0("a_compile_sites/out/all_site_locations_drive_id_v",
+                       siteSR_config$collated_site_version,
+                       ".csv"),
       read = read_csv(!!.x),
       cue = tar_cue("always")
     ),
@@ -674,7 +718,9 @@ if (config::get(config = general_config)$compile_locations) {
     # load in the sites **with** NHD info.
     tar_file_read(
       name = a_sites_with_NHD_Drive_id,
-      command = "a_compile_sites/out/sites_with_NHD_drive_id.csv",
+      command = paste0("a_compile_sites/out/sites_with_NHD_drive_id_v",
+                       siteSR_config$collated_site_version,
+                       ".csv"),
       read = read_csv(!!.x),
       cue = tar_cue("always")
     ),
@@ -689,8 +735,60 @@ if (config::get(config = general_config)$compile_locations) {
                                 file_type = "rds"),
       packages = c("tidyverse", "googledrive")
     )
-    
+
   )
-  
+
+  # the Pekel visibility step (-b-, `b_pekel_locs`) reads the sites from
+  # `a_compile_sites/out/a_all_site_locations.csv` (set in `gee_config.yml`),
+  # so write it from the retrieved sites, as when the sites are compiled
+  if (config::get(config = general_config)$run_pekel) {
+
+    a_compile_sites <- c(a_compile_sites, list(
+
+      tar_target(
+        name = a_save_all_site_locs_local,
+        command = {
+          dir.create("a_compile_sites/out/", recursive = TRUE, showWarnings = FALSE)
+          a_all_site_locations %>%
+            st_drop_geometry() %>%
+            write_csv(., "a_compile_sites/out/a_all_site_locations.csv")
+        }
+      )
+
+    ))
+
+  }
+
+  # the site-grouping examples in the -c- group (`c_crosswalk_examples`, only
+  # made when `run_GEE` is TRUE) download NHD GeoPackages using the NHD
+  # manifest from the site compilation, so retrieve it
+  if (config::get(config = general_config)$run_GEE) {
+
+    a_compile_sites <- c(a_compile_sites, list(
+
+      tar_file_read(
+        name = a_HUC4_manifest_Drive_id,
+        command = paste0("a_compile_sites/out/HUC4_manifest_drive_id_v",
+                       siteSR_config$collated_site_version,
+                       ".csv"),
+        read = read_csv(!!.x),
+        cue = tar_cue("always")
+      ),
+
+      tar_target(
+        name = a_HUC4_manifest,
+        command = retrieve_target(target = "a_HUC4_manifest",
+                                  id_df = a_HUC4_manifest_Drive_id,
+                                  local_folder = "a_compile_sites/out/",
+                                  google_email = siteSR_config$google_email,
+                                  date_stamp = paste0("v", siteSR_config$collated_site_version),
+                                  file_type = "rds"),
+        packages = c("tidyverse", "googledrive")
+      )
+
+    ))
+
+  }
+
 }
 

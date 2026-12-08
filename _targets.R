@@ -34,6 +34,16 @@ tar_option_set(
 
 # Define targets workflow -------------------------------------------------
 
+# Load the global functions
+tar_source("src/")
+
+# Check general configuration settings: -----------------------------------
+
+# checked when the pipeline is defined (before the groups below read the
+# settings), so problems are caught before any target runs (see
+# src/check_siteSR_config.R)
+check_siteSR_config(config::get(config = general_config))
+
 # Run the R scripts with custom functions:
 tar_source(c("a_compile_sites.R",
              "b_determine_RS_visibility.R",
@@ -41,9 +51,6 @@ tar_source(c("a_compile_sites.R",
              "d_qa_stack.R",
              "e_export_files.R"
 ))
-
-# and load the global functions
-tar_source("src/")
 
 # The list of targets/steps
 config_targets <- list(

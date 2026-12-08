@@ -782,19 +782,8 @@ def maximum_no_of_tasks(MaxNActive, waitingPeriod):
 ##---- IMPORT CONFIG VARIABLES          ----##
 ##############################################
 
-# Optional overrides, set as environment variables. These do not change the
-# config file, so they do not invalidate any {targets}. Python reads the
-# environment when it starts, so from R either use Sys.setenv() before Python is
-# initialized (i.e. before python/pySetup.R), or set them in Python directly
-# (e.g. reticulate::import("os")$environ$`__setitem__`(name, value)):
-#   SITESR_YML_CSV: formatted yml file, in place of b_determine_RS_visibility/run/yml.csv
-#   SITESR_PATHROW_FILE: current path-row file, in place of
-#     c_siteSR_stack/out/current_pathrow.txt
-yml_fn = os.environ.get("SITESR_YML_CSV") or "b_determine_RS_visibility/run/yml.csv"
-pathrow_fn = os.environ.get("SITESR_PATHROW_FILE") or "c_siteSR_stack/out/current_pathrow.txt"
-
 # get locations and yml from data folder
-yml = read_csv(yml_fn)
+yml = read_csv("b_determine_RS_visibility/run/yml.csv")
 
 eeproj = yml["ee_proj"][0]
 #initialize GEE
@@ -834,11 +823,8 @@ except AttributeError:
 extent = yml["extent"][0]
 
 # get current tile
-with open(pathrow_fn, "r") as file:
+with open("c_siteSR_stack/out/current_pathrow.txt", "r") as file:
   pr = file.read()
-
-print("Using " + yml_fn + " (run_date " + str(run_date) + "), path-row " + pr +
-      ", ee project " + eeproj)
 
 # create file name of location data
 locs_fn = os.path.join("c_siteSR_stack/out/locations/", ("locations_" + pr + ".csv"))

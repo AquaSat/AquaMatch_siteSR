@@ -3,58 +3,77 @@
 # in the siteSR dataset in the {targets} group `d_qa_stack`
 
 default:
-  
+
   # gmail account to associate with {googledrive}
   google_email: ""
-  
+
   # location where you want to store the output of the pipeline, required if any of
-  # `update_and_share`, `compile_locations`, `run_pekel`, or `run_GEE` is set to TRUE
+  # `share_to_Drive`, `compile_locations`, `run_pekel`, or `run_GEE` is set to TRUE
   drive_project_folder: "~/aquamatch_siteSR/" # note: must start with "~/" and end with "/"
-  
+
   # should pipeline perform new site collation for all WQP/NWIS surface water sites?
   # FALSE (default) = use pre-existing collated sites
-  # TRUE = re-collate data in the -a- group
+  # TRUE = re-collate data in the -a- group (requires `run_pekel` and `run_GEE`
+  # to be TRUE)
   compile_locations: FALSE
-  
+
   # date of stored site collation version.
   collated_site_version: "2026-10-26"
-  
+
   # should the pekel visibility step be run? (requires GEE authentication and
   # update of the `gee_config.yml` file)
   # FALSE (default) = use pre-pulled pekel summary stats
   # TRUE = re-pull pekel summary stats in the -b- group
   # if set to TRUE, run_GEE must also be TRUE
-  run_pekel: FALSE 
-  
+  run_pekel: FALSE
+
   # when de-duplicating sites, what proportion of the buffered area is required to
   # consider a site a duplicate of another? The unit for this is percent area.
   overlap_threshold: 75
 
-  # should the GEE workflow to obtain remote sensing summaries (-c- group) be run? 
-  # (if you set `run_pekel` to TRUE and have made changes to that process, 
-  # also set `run_GEE` to TRUE. requires GEE authentication and update of the 
-  # `gee_config.yml` file). Default configuration: FALSE.
+  # should the GEE workflow to obtain remote sensing summaries (-c- group) be run?
+  # (if you set `run_pekel` to TRUE and have made changes to that process,
+  # also set `run_GEE` to TRUE. requires GEE authentication and update of the
+  # `gee_config.yml` file). If TRUE, `run_QA` must also be TRUE. Default
+  # configuration: FALSE.
   run_GEE: FALSE
-  
+
   # date of stored pekel/gee version (if `run_pekel` and `run_GEE` set to false)
-  pekel_gee_version: "2025-10-29" 
-  
-  # should the pipeline 'export' and 'share' siteSR files? 
-  # FALSE (default) = files are collated locally, but not uploaded to Google Drive
-  # TRUE = files are collated locall AND uploaded to drive. 
+  pekel_gee_version: "2026-10-29"
+
+  # should the QA steps (-d- group) be run locally?
+  # TRUE (default) = the collated files are downloaded (if `run_GEE` is FALSE)
+  # and QA'd locally, and the siteSR files are created
+  # FALSE = the previously-shared siteSR files with the `qa_version` below are
+  # downloaded. Must be TRUE if `run_GEE` is TRUE.
+  # If every on/off setting is FALSE, the AquaMatchr package
+  # (https://github.com/AquaSat/AquaMatchr) is the easier way to get the
+  # published siteSR files.
+  run_QA: TRUE
+
+  # date of the QA'd/exported siteSR files: the version to download if `run_QA`
+  # is FALSE, otherwise the NEW version date you are creating.
+  qa_version: "YYYY-MM-DD"
+
+  # should the outputs of the groups that are run be sent to Google Drive and
+  # their Drive ids saved in this repository? Intended for admin updates
+  # (ROSSyndicate) only.
+  # FALSE (default) = files are created locally, but not uploaded to Google Drive
+  # TRUE = files are created locally AND uploaded to Drive.
   # TRUE setting requires drive_project_folder designation
-  update_and_share: FALSE 
+  share_to_Drive: FALSE
 
 
 # Update the stable dataset versions, intended to be used by the ROSS team
 admin_update:
   google_email: "therossyndicate@gmail.com"
   drive_project_folder: "~/aquamatch_siteSR_wqp_2026/"
-  compile_locations: TRUE
+  compile_locations: FALSE
   collated_site_version: "2026-10-26" # this will become the date stamp for the new compilation!
   # note, pekel/gee version date is set in the `gee_config.yml` file
-  run_pekel: TRUE
+  run_pekel: FALSE
   overlap_threshold: 75
-  run_GEE: TRUE
-  update_and_share: TRUE 
-
+  run_GEE: FALSE
+  run_QA: TRUE
+  qa_version: "2026-10-29" # this will become the date stamp for the QA'd/exported files!
+  share_to_Drive: TRUE

@@ -33,7 +33,8 @@ export_single_target <- function(target, drive_path, stable = FALSE, google_emai
   # get file extension
   if (file_type == "feather") {
     extension <- ".feather"
-    write_function <- write_feather
+    # read_feather()/write_feather() are deprecated/superseded in {arrow}
+    write_function <- write_ipc_file
   } 
   if (file_type == "rds") {
     extension <- ".rds"
