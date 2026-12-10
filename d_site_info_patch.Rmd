@@ -1,0 +1,98 @@
+---
+title: "d_site_info patch"
+output: html_document
+---
+
+This file provides a quick patch for empty-string `HUCEightDigitCode` values in
+the final siteSR site information file
+(`d_qa_stack/out/siteSR_site_information_v[version].csv`) - it is meant to be
+run after the completed targets pipeline.
+
+Issue: The WQP returns an empty string, not NA, when no HUC8 is reported. This
+patch (1) normalizes empty strings to NA and (2) updates the `flag_HUC8` logic so
+that code 3 (HUC8 reported by WQP but not assigned by hydrogeofetch) applies to
+any site type, not only estuaries. We would normally fix this in the pipeline and
+re-run, but `siteSR_id` is assigned by row position (`rowid_to_column()`), and a
+re-run risks changing the upstream targets and re-triggering the Earth Engine
+pull (`c_run_siteSR`). Instead, nothing upstream is touched (the {targets} stay
+up to date) and the patch is applied directly to the final file. Rows are not
+re-ordered, and the script checks that every other column is unchanged. Note
+that a fresh run of the pipeline will still contain the empty strings and the old
+code 3 logic.
+
+Nothing is overwritten: the patched file is written next to the original with a
+`_patched` suffix. Review the printed checks before renaming/versioning/uploading.
+
+```{r}
+library(tidyverse)
+
+export_dir <- "d_qa_stack/out/"
+
+# the same rules as `a_sites_add_HUC8` in a_compile_sites.R
+add_flag_HUC8 <- function(df) {
+  df %>%
+    mutate(flag_HUC8 = case_when(HUCEightDigitCode == assigned_HUC ~ 0,
+                                 is.na(HUCEightDigitCode) & !is.na(assigned_HUC) ~ 1,
+                                 HUCEightDigitCode != assigned_HUC ~ 2,
+                                 is.na(assigned_HUC) & !is.na(HUCEightDigitCode) ~ 3,
+                                 is.na(HUCEightDigitCode) & is.na(assigned_HUC) ~ 4,
+                                 .default = NA_real_))
+}
+
+id_cols <- c("siteSR_id", "source", "org_id", "loc_id")
+```
+
+### The siteSR site information file (.csv)
+
+Only `HUCEightDigitCode` and `flag_HUC8` may differ between the original and the
+patched file.
+
+```{r}
+csv_pattern <- "^siteSR_site_information_v\\d{4}-\\d{2}-\\d{2}\\.csv$"
+# the most recent version (the file names sort by date)
+csv_orig <- max(list.files(export_dir, pattern = csv_pattern))
+print(csv_orig)
+csv_patched <- str_replace(csv_orig, "\\.csv$", "_patched.csv")
+
+# read everything as character so that the comparison is exact and leading zeros
+# are retained; only the literal "NA" is read as NA, so empty strings survive
+# and can be identified
+read_chr <- function(f) read_csv(file.path(export_dir, f),
+                                 col_types = cols(.default = col_character()),
+                                 na = "NA")
+csv_old <- read_chr(csv_orig)
+
+cat("empty-string HUC8s in original:", sum(csv_old$HUCEightDigitCode == "", na.rm = TRUE), "\n")
+cat("original flag_HUC8:\n")
+print(table(csv_old$flag_HUC8, useNA = "ifany"))
+
+csv_new <- csv_old %>%
+  mutate(across(c(HUCEightDigitCode, assigned_HUC), ~ if_else(.x == "", NA_character_, .x))) %>%
+  add_flag_HUC8() %>%
+  mutate(flag_HUC8 = as.character(flag_HUC8))
+
+cat("patched flag_HUC8:\n")
+print(table(csv_new$flag_HUC8, useNA = "ifany"))
+
+write_csv(csv_new, file.path(export_dir, csv_patched), na = "NA")
+```
+
+### Checks
+
+```{r}
+chk <- read_chr(csv_patched)
+
+stopifnot(nrow(csv_old) == nrow(chk),
+          identical(names(csv_old), names(chk)),
+          identical(csv_old[id_cols], chk[id_cols]),
+          !any(chk$HUCEightDigitCode == "", na.rm = TRUE))
+
+csv_changed <- names(csv_old)[map_lgl(names(csv_old),
+                                      ~ !identical(csv_old[[.x]], chk[[.x]]))]
+print(csv_changed)
+stopifnot(all(csv_changed %in% c("HUCEightDigitCode", "flag_HUC8")))
+
+# the file on disk should match what we intended to write
+stopifnot(identical(chk$flag_HUC8, csv_new$flag_HUC8),
+          identical(chk$HUCEightDigitCode, csv_new$HUCEightDigitCode))
+```

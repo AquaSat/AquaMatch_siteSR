@@ -41,11 +41,8 @@ c_siteSR_stack/run/*
 d_qa_stack/qa/*
 d_qa_stack/out/*
 d_qa_stack/export/*
-e_export_files/out/*
-e_export_files/export/*
-!e_export_files/out/siteSR_qa_files_drive_ids_v*.csv
-!e_export_files/out/siteSR_Landsat_QA_feather_files_drive_ids_v*.csv
-!d_qa_stack/out/siteSR_qa_files_drive_ids_v2025-06-06.csv
+!d_qa_stack/out/siteSR_qa_files_drive_ids_v*.csv
+!d_qa_stack/out/siteSR_Landsat_QA_feather_files_drive_ids_v*.csv
 !d_qa_stack/out/siteSR_Landsat_QA_feather_files_drive_ids_v2025-06-06.csv
 
 

@@ -10,6 +10,14 @@ The bookdown that documents this workflow is in the
 ## [Unreleased]
 
 ### Added
+- `a_sites_HUC8_patch.Rmd`: this is a post-run `-a-` group patch that converts empty-string
+  `HUCEightDigitCode` values to `NA` in `a_all_site_locations.rds` and
+  `a_sites_with_NHD_info.rds` and recalculates `flag_HUC8`. This is applied as a patch instead of a change
+  to `a_compile_sites.R` so that `siteSR_id` and upstream targets are unchanged
+  and the Earth Engine pull (`c_run_siteSR`) is not invalidated. This script writes
+  `_patched` files (`.rds` and the siteSR site `.csv`) and checks that
+  identifiers and row order are unchanged and that only `HUCEightDigitCode` and
+  `flag_HUC8` differ. 
 - Added sites from the AquaMatch colored dissolved organic matter (cDOM) and water color (WC)
   harmonization process (targets `a_AquaMatch_cdom_sites`,
   `a_AquaMatch_wc_sites`; `a_compile_sites/in/cdom_drive_ids.csv`,
@@ -54,8 +62,8 @@ The bookdown that documents this workflow is in the
   Groups are built greedily from a deterministic spatial ordering, so that the
   groups are reproducible, using {RANN} for the neighbor search.
 - **Extraction site crosswalk columns**
-  (in `e_export_files/export/siteSR_site_information_v[run_date].csv`, target
-  `e_site_info_file`; filter to `flag_RS_visible == 1` for the crosswalk alone):
+  (in `d_qa_stack/export/siteSR_site_information_v[run_date].csv`, target
+  `d_site_info_file`; filter to `flag_RS_visible == 1` for the crosswalk alone):
   one row for every RS-visible `siteSR_id` with `extraction_siteSR_id`,
   `n_sites_in_cluster`, `cluster_basis` (waterbody, flowline,
   location_and_type, unclustered), `dist_to_extraction_site_m`, and the NHD
@@ -74,16 +82,15 @@ The bookdown that documents this workflow is in the
   information file); files are still split by the HUC2 of the visible site.
 - **Final siteSR feather files are back-joined to all RS-visible sites**
   (new target `d_Landsat_feather_files`; `sort_qa_Landsat_data(file_type =
-  "feather")`; `e_Landsat_feather_files`, `e_send_feather_files_to_Drive`,
-  `e_save_feather_drive_info`): one lz4-compressed feather file per mission and
+  "feather")`; `d_feather_files_to_share`, `d_send_feather_files_to_Drive`,
+  `d_save_feather_drive_info`): one lz4-compressed feather file per mission and
   DSWE type (`siteSR_{mission}_{DSWE}_{qa_version}.feather`, named as
   published for v2026-10-29), streamed from the QA'd file with the same
   back-join as the .csv files, rather than rebuilt from the HUC2 .csv files
-  (replaces `e_make_Landsat_feather_files`). Drive ids are saved in
-  `e_export_files/out/siteSR_Landsat_QA_feather_files_drive_ids_v[qa_version].csv`
-  (previously `d_qa_stack/out/`).
+  (replaces `d_make_Landsat_feather_files`). Drive ids are saved in
+  `d_qa_stack/out/siteSR_Landsat_QA_feather_files_drive_ids_v[qa_version].csv`.
 - **Site information file** (`siteSR_site_information_v[date].csv`, targets
-  `e_site_info` and `e_site_info_file`): all sites from
+  `d_site_info` and `d_site_info_file`): all sites from
   `a_sites_with_NHD_info` with `flag_RS_visible`, `huc2`, and, for visible sites,
   the grouping columns and `extraction_*` flags from the crosswalk. Site-level
   information is kept here rather than in the pull data.
@@ -128,6 +135,13 @@ The bookdown that documents this workflow is in the
   release, `qa_version` is 2026-10-29, so file names are unchanged.
 
 ### Changed
+- **The HUC2-sorted .csv files are no longer uploaded to Drive, and are only
+  made when `share_to_Drive` is TRUE** (admin updates; the targets are in a
+  `share_to_Drive` block in `d_qa_stack.R`, as in lakeSR). They are made in
+  `d_qa_stack/export/`; only the final siteSR feather files, the
+  scene-level metadata exports and the site information file are uploaded, and
+  their Drive ids are saved in
+  `d_qa_stack/out/siteSR_Landsat_QA_feather_files_drive_ids_v[qa_version].csv`.
 - **Every Drive id file is labeled with the version of the group that made
   it** (`a_compile_sites.R`, `b_determine_RS_visibility.R`, `c_siteSR_stack.R`,
   `src/check_siteSR_config.R`, `.gitignore`): the id files for single targets
@@ -148,7 +162,7 @@ The bookdown that documents this workflow is in the
   `qa_version`; `run_GEE` requires `run_QA`), and `share_to_Drive` sends the
   outputs of the groups that run to Drive and saves their Drive ids (sites in
   -a-, GEE configuration and visible sites in -b-, crosswalk, crosswalk
-  examples and collated files in -c-, siteSR files in -e-). Previously, the
+  examples and collated files in -c-, siteSR files in -d-). Previously, the
   -a-, -b-, and -c- groups always uploaded to Drive when they ran. The site
   information file is now written whenever `run_QA` is TRUE. With `run_GEE:
   FALSE`, the collated files are only downloaded if `run_QA` is TRUE.
@@ -170,7 +184,7 @@ The bookdown that documents this workflow is in the
   the collation targets. Checked against the v2026-10-29 collated files for
   LS89 WRS paths 000-009 (Landsat 8 and 9, DSWE1 and DSWE1a) and the LS89
   metadata: identical rows, columns, types, and values.
-- **The collated files are Parquet files** (`c_siteSR_stack/src/`,
+- **The intermediary collated files are Parquet files** (`c_siteSR_stack/src/`,
   `d_qa_stack/src/`, `src/read_arrow_file.R`): zstd-compressed Parquet files
   in row groups of 500,000 rows (~15% smaller than the lz4-compressed feather
   files in the test above), with identical data. The -d- QA steps and metadata
@@ -216,7 +230,7 @@ The bookdown that documents this workflow is in the
 - The Drive id files for the crosswalk
   (`c_siteSR_stack/out/site_crosswalk_drive_id_v{run_date}.csv`), the crosswalk examples
   (`crosswalk_examples_drive_id_v{run_date}.csv`), and the siteSR files
-  (`e_export_files/out/siteSR_qa_files_drive_ids_v*.csv`) are tracked in the
+  (`d_qa_stack/out/siteSR_Landsat_QA_feather_files_drive_ids_v*.csv`) are tracked in the
   repository (they were ignored by `.gitignore`, so the `default`
   configuration could not retrieve the crosswalk).
 - `config.yml`: the `default` `pekel_gee_version` is 2026-10-29 (was
@@ -268,9 +282,6 @@ The bookdown that documents this workflow is in the
   (`d_crosswalk`) to define the HUC2s to process, since the data are
   back-joined to every visible site. When `run_GEE` is FALSE, `d_crosswalk` maps
   each site to itself.
-- **New group `e_export_files.R`**: the export and Drive upload targets moved
-  out of `d_qa_stack.R` (renamed `d_` to `e_`); the site information file is
-  built when `run_QA` is TRUE and the uploads when `share_to_Drive` is TRUE.
 - `run_targets.Rmd` package installer now includes `RANN`, `googledrive`,
   `data.table`, `dataRetrieval`, `curl`, `ggrepel`, `viridis`, and `stringi`.
 
@@ -333,7 +344,7 @@ The bookdown that documents this workflow is in the
   in the AquaMatch_lakeSR bookdown.
 - `a_sites_with_NHD_Drive_id` depended on `a_export_sites`, which is not a
   target; it now depends on `a_export_sites_with_NHD`.
-- Feather file creation (`e_make_Landsat_feather_files`) tested
+- Feather file creation (`d_make_Landsat_feather_files`) tested
   `length(fns_dswe > 1)` instead of `length(fns_dswe) > 1`, and its single-file
   branch read an undefined `fn`.
 - Sites from the WQP without a latitude or longitude are dropped before the CRS

@@ -132,7 +132,7 @@ check_siteSR_config <- function(cfg) {
     }
   }
   if (!cfg$run_QA) {
-    id_file <- paste0("e_export_files/out/siteSR_qa_files_drive_ids_v",
+    id_file <- paste0("d_qa_stack/out/siteSR_Landsat_QA_feather_files_drive_ids_v",
                       cfg$qa_version, ".csv")
     if (!file.exists(id_file)) {
       stop("With `run_QA: FALSE`, the published siteSR files for `qa_version` (",

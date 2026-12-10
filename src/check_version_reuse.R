@@ -11,8 +11,7 @@
 #'   `a_compile_sites/out/`
 #' - `run_pekel` or `run_GEE`: `run_date` in the GEE configuration file, in the
 #'   id files in `b_determine_RS_visibility/out/` and `c_siteSR_stack/out/`
-#' - `run_QA`: `qa_version`, in the id files in `e_export_files/out/` and
-#'   `d_qa_stack/out/` (where id files for v2026-10-29 and earlier were saved)
+#' - `run_QA`: `qa_version`, in the id files in `d_qa_stack/out/`
 #'
 #' If any label is reused, the labels are listed and, in an interactive
 #' session, you are asked whether to continue. The check uses the
@@ -76,8 +75,7 @@ check_version_reuse <- function(targets_script = "_targets.R",
   }
 
   if (isTRUE(cfg$run_QA)) {
-    files <- id_files_with(c("e_export_files/out", "d_qa_stack/out"),
-                           cfg$qa_version)
+    files <- id_files_with("d_qa_stack/out", cfg$qa_version)
     if (length(files) > 0) {
       reused <- c(reused, paste0("qa_version ", cfg$qa_version, " (",
                                  paste(files, collapse = ", "), ")"))

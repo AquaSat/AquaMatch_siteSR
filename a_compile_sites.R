@@ -76,11 +76,7 @@ if (config::get(config = general_config)$compile_locations) {
           st_drop_geometry() %>% 
           unique() %>% 
           rowid_to_column("siteSR_id") %>% 
-          # WQP returns an empty string, not NA, when no HUC8 is reported. 
-          # Normalize to NA here, after siteSR_id is assigned, so that missing 
-          # HUC8s are handled correctly when flagging HUC8 assignment.
-          mutate(siteSR_id = paste0("WQP_", siteSR_id),
-                 HUCEightDigitCode = na_if(HUCEightDigitCode, ""))
+          mutate(siteSR_id = paste0("WQP_", siteSR_id))
       },
       packages = c("tidyverse", "sf"),
     ),
@@ -261,7 +257,6 @@ if (config::get(config = general_config)$compile_locations) {
           unique() %>% 
           rowid_to_column("siteSR_id") %>% 
           mutate(siteSR_id = paste0("AM_", siteSR_id),
-                 HUCEightDigitCode = na_if(HUCEightDigitCode, ""),
                  source = "WQP")
       }
     ),
@@ -329,8 +324,8 @@ if (config::get(config = general_config)$compile_locations) {
     # HUCEightDigitCode
     # 2 = HUC8 mismatch between Water Quality Portal HUCEightDigitCode assignment 
     # and hydrogeofetch assignment
-    # 3 = HUC8 reported in WQP (HUCEightDigitCode), but not able to be assigned 
-    # using the hydrogeofetch method (any site type; most are estuaries)
+    # 3 = HUCEightDigitCode was assigned to a site type of estuary, but not able 
+    # to be assigned using the hydrogeofetch method
     # 4 = HUC8 unable to be assigned for site location using the hydrogeofetch 
     # method and was not provided by WQP/NWIS site information
     
@@ -362,7 +357,7 @@ if (config::get(config = general_config)$compile_locations) {
           mutate(flag_HUC8 = case_when(HUCEightDigitCode == assigned_HUC ~ 0,
                                        is.na(HUCEightDigitCode) & !is.na(assigned_HUC) ~ 1,
                                        HUCEightDigitCode != assigned_HUC ~ 2, 
-                                       is.na(assigned_HUC) & !is.na(HUCEightDigitCode) ~ 3,
+                                       is.na(assigned_HUC) & !is.na(HUCEightDigitCode) & MonitoringLocationTypeName == "Estuary" ~ 3,
                                        is.na(HUCEightDigitCode) & is.na(assigned_HUC) ~ 4,
                                        .default = NA_real_))
       },
