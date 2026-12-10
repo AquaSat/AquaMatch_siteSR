@@ -13,6 +13,7 @@ general_config <- "default"
 # Set up crew controller for multicore processing ------------------------
 
 controller_cores <- crew_controller_local(
+  name = "cores",
   workers = parallel::detectCores()-1,
   seconds_idle = 12
 )
@@ -26,11 +27,22 @@ tar_option_set(
   memory = "transient",
   garbage_collection = TRUE,
   # set up crew controller
-  controller = controller_cores
+  controller = controller_cores,
+  resources = tar_resources(crew = tar_resources_crew(controller = "cores"))
 )
 
 
 # Define targets workflow -------------------------------------------------
+
+# Load the global functions
+tar_source("src/")
+
+# Check general configuration settings: -----------------------------------
+
+# checked when the pipeline is defined (before the groups below read the
+# settings), so problems are caught before any target runs (see
+# src/check_siteSR_config.R)
+check_siteSR_config(config::get(config = general_config))
 
 # Run the R scripts with custom functions:
 tar_source(c("a_compile_sites.R",
@@ -38,9 +50,6 @@ tar_source(c("a_compile_sites.R",
              "c_siteSR_stack.R",
              "d_qa_stack.R"
 ))
-
-# and load the global functions
-tar_source("src/")
 
 # The list of targets/steps
 config_targets <- list(

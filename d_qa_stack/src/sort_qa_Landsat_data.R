@@ -1,158 +1,161 @@
 #' @title Sort/collate QA'd Landsat data for data sharing
-#' 
+#'
 #' @description
 #' This function sorts large Landsat mission data sets (LS 5-8) into .csv data sets by
 #' HUC2 and smaller Landsat mission data sets (LS4/9) into a single .csv file per
-#' mission for data publication
-#' 
-#' @param qa_files vector of file paths to the qa'd Landsat data files 
-#' to be processed. Assumed to be arrow::feather() files. 
-#' @param gee_identifier date string formatted yyyy-mm-dd used to version the 
-#' qa process. This is set in the general configuration yaml under `pekel_gee_version`
+#' mission for data publication. With `file_type = "feather"`, the whole mission
+#' and DSWE setting is written to a single lz4-compressed feather file instead
+#' (the final siteSR feather files; `HUC2` must be NULL). All columns in the QA'd files are retained,
+#' including the `pCount_*` mask diagnostic columns (e.g. `pCount_high_aero`,
+#' `pCount_unreal_val`, `pCount_*_thresh`), which are sparsely populated by design.
+#' (`pCount_ir_glint` is dropped in the QA step; it is 0 in every record, see the
+#' per-band `pCount_*_ir_glint` columns.)
+#'
+#' The QA'd data are keyed to the site that was sent to EE (the extraction site).
+#' Here the data are back-joined to every RS-visible site in the extraction site's
+#' group using `crosswalk`, so each visible `siteSR_id` has its own rows. The
+#' extraction site is retained in `extraction_siteSR_id`, and
+#' `flag_grouped_extraction` is 1 when more than one site was in the group
+#' (0 otherwise). Site-level descriptors (huc2, grouping details, extraction site
+#' flags) are in the site information file, not in these data.
+#'
+#' The QA'd file for the mission and DSWE setting (made by
+#' `qa_and_document_LS()`) is streamed a chunk of rows at a time (see
+#' stream_arrow_chunks.R), and each chunk is appended to the output, so memory use
+#' does not grow with the size of the mission. When a HUC2 is given, rows are
+#' first filtered (in Arrow, before they are loaded into R) to the extraction
+#' sites whose group has a visible site in that HUC2. Rows are in the order of
+#' the QA'd file, and within it, of `siteSR_id` within each chunk.
+#'
+#' @param qa_files vector of file paths to the QA'd feather files (one per
+#' mission and DSWE setting)
+#' @param qa_identifier date string formatted yyyy-mm-dd used to version the
+#' qa process. This is set in the general configuration yaml under `qa_version`
 #' @param mission_info data.frame/tibble/data.table containing the columns 'mission_id'
-#' (e.g. 'LT05') and 'mission_names' (e.g. 'Landsat 5'). 
+#' (e.g. 'LT05') and 'mission_names' (e.g. 'Landsat 5').
 #' @param site_info targets object containing the siteSR site info with NHD info
+#' @param crosswalk targets object `c_site_crosswalk`, containing the columns
+#' `siteSR_id`, `extraction_siteSR_id`, and `n_sites_in_cluster`
 #' @param dswe character string indicating the DSWE setting to filter the files
 #' by.
-#' @param HUC2 character string indicating the HUC2 the data belong to
-#' 
-#' @returns file path name where output file is stored. Silently saves a .csv file
-#' of the data in the folder path `d_qa_stack/export`.
-#' 
+#' @param HUC2 character string indicating the HUC2 the data belong to (NA for
+#' sites without a HUC2). If NULL (default), all sites are kept.
+#' @param out_dir directory to save the output file to (created if it doesn't
+#' exist). Default: `d_qa_stack/export/`
+#' @param file_type "csv" (default) or "feather". Feather files are named
+#' `siteSR_{mission}_{DSWE}_{qa_identifier}.feather` (no "v", as published for
+#' v2026-10-29), and require `HUC2` to be NULL.
+#'
+#' @returns file path name where output file is stored, or NULL if there is no
+#' QA'd file for the mission and DSWE setting. Silently saves a .csv or feather
+#' file of the data in `out_dir`.
+#'
 sort_qa_Landsat_data <- function(qa_files,
-                                 gee_identifier,
-                                 mission_info, 
+                                 qa_identifier,
+                                 mission_info,
                                  site_info,
-                                 dswe, 
-                                 HUC2 = NULL) {
-  
-  # filter files for those in arguments
-  fps <- qa_files %>% 
-    .[grepl(mission_info$mission_id, .)] %>% 
-    .[grepl(paste0(gee_identifier, "_filtered"), .)] %>% 
-    .[grepl(paste0("_", dswe, "_"), .)]
-  
-  # quick reality check
-  if (length(fps) > 0) {
-    # grab siteSR id and assigned huc for site joins
-    site_info_lite <- site_info %>% select(siteSR_id, assigned_HUC) %>% 
-      setDT()
-    
-    if (!is.null(HUC2)) {
-      
-      # get and process data, filter by HUC2
-      data <- map(fps, 
-                  \(fp) {
-                    dt <- read_feather(fp) 
-                    # convert to DT by reference
-                    setDT(dt)
-                    # drop some of the pCount columns that didn't count correctly in GEE
-                    # see issues #40 and #39
-                    cols_to_drop <- c(
-                      names(dt)[endsWith(names(dt), "val")],
-                      names(dt)[endsWith(names(dt), "glint")],
-                      names(dt)[endsWith(names(dt), "thresh")],
-                      names(dt)[endsWith(names(dt), "zero")],
-                      names(dt)[endsWith(names(dt), "opac")],
-                      names(dt)[endsWith(names(dt), "aero")]
-                    )
-                    dt[, (cols_to_drop) := NULL]
-                    # join with site info
-                    dt <- merge(dt, site_info_lite, by = "siteSR_id", all.x = TRUE)
-                    dt[, huc2 := str_sub(assigned_HUC, 1, 2)]
-                    # filter for desired huc2
-                    if (is.na(HUC2)) {
-                      dt[is.na(huc2)]
-                    } else {
-                      dt[huc2 == HUC2]
-                    }
-                  }) %>% 
-        rbindlist() 
-      
-      # and now pull those new columns to the front
-      new_cols <- c("siteSR_id", "dswe_filter", "mission", "sat_id", "date", "huc2")
-      setcolorder(data, c(new_cols, setdiff(names(data), new_cols)))
-      # drop assigned_HUC from site info file
-      data[, assigned_HUC := NULL]
-      
-      if (!is.na(HUC2)) {
-        #make a file path name
-        save_to_fpn <- file.path("d_qa_stack/export/",
-                                 paste0("siteSR_HUC2_",
-                                        HUC2,
-                                        "_", 
-                                        str_replace(mission_info$mission_names, " ", ""),
-                                        "_", 
-                                        dswe,
-                                        "_v",
-                                        gee_identifier, 
-                                        ".csv"))
-      } else {
-        #make a file path name
-        save_to_fpn <- file.path("d_qa_stack/export/",
-                                 paste0("siteSR_noHUC2_",
-                                        str_replace(mission_info$mission_names, " ", ""),
-                                        "_", 
-                                        dswe,
-                                        "_v",
-                                        gee_identifier, 
-                                        ".csv"))
-        
-      }
-      
-      # write that csv file in the out folder
-      fwrite(data, save_to_fpn)
-      
-      return(save_to_fpn)
-      
-    } else {
-      
-      # get and process data
-      data <- map(fps, 
-                  \(fp) {
-                    dt <- read_feather(fp) 
-                    # convert to DT by reference
-                    setDT(dt)
-                    # drop some of the pCount columns that didn't count correctly in GEE
-                    # see issues #40 and #39
-                    cols_to_drop <- c(
-                      names(dt)[endsWith(names(dt), "val")],
-                      names(dt)[endsWith(names(dt), "glint")],
-                      names(dt)[endsWith(names(dt), "thresh")],
-                      names(dt)[endsWith(names(dt), "zero")],
-                      names(dt)[endsWith(names(dt), "opac")],
-                      names(dt)[endsWith(names(dt), "aero")]
-                    )
-                    dt[, (cols_to_drop) := NULL]
-                  }) %>% 
-        rbindlist()
-      
-      # add huc info
-      data <- merge(data, site_info_lite, by = "siteSR_id", all.x = TRUE)
-      
-      # get HUC2, drop assigned huc
-      data[, huc2 := str_sub(assigned_HUC, 1, 2)]
-      data[, assigned_HUC := NULL]
-      
-      # and now pull those new columns to the front
-      setcolorder(data, c("siteSR_id", "dswe_filter", "mission", "sat_id", "date", "huc2"))
-      
-      #make a file path name
-      save_to_fpn <- file.path("d_qa_stack/export/",
-                               paste0("siteSR_",
-                                      str_replace(mission_info$mission_names, " ", ""),
-                                      "_", 
-                                      dswe,
-                                      "_v",
-                                      gee_identifier, 
-                                      ".csv"))
-      
-      # write that csv file in the out folder
-      fwrite(data, save_to_fpn)
-      
-      return(save_to_fpn)
-    } 
-    
+                                 crosswalk,
+                                 dswe,
+                                 HUC2 = NULL,
+                                 out_dir = "d_qa_stack/export/",
+                                 file_type = "csv") {
+
+  file_type <- match.arg(file_type, c("csv", "feather"))
+  if (file_type == "feather" && !is.null(HUC2)) {
+    stop("Feather files are written for the whole mission and DSWE setting; `HUC2` must be NULL.")
   }
-  
+
+  mission_name <- str_replace(mission_info$mission_names, " ", "")
+
+  # the QA'd file for this mission, DSWE setting and QA version
+  fp <- qa_files[basename(qa_files) ==
+                   paste0("siteSR_QA_", mission_name, "_", dswe, "_v",
+                          qa_identifier, ".feather")]
+
+  # quick reality check
+  if (length(fp) == 1) {
+
+    # make sure out_dir exists (several of these targets may run at once)
+    dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+
+    # crosswalk of extraction site to all visible sites in its group, with the
+    # HUC2 of the visible site (only used to split the files)
+    crosswalk_lite <- crosswalk %>%
+      transmute(siteSR_id,
+                extraction_siteSR_id,
+                flag_grouped_extraction = as.integer(n_sites_in_cluster > 1)) %>%
+      left_join(tibble(siteSR_id = site_info$siteSR_id,
+                       huc2 = str_sub(site_info$assigned_HUC, 1, 2)),
+                by = "siteSR_id") %>%
+      setDT()
+
+    if (!is.null(HUC2)) {
+      crosswalk_lite <- if (is.na(HUC2)) {
+        crosswalk_lite[is.na(huc2)]
+      } else {
+        crosswalk_lite[huc2 == HUC2]
+      }
+    }
+    crosswalk_lite[, huc2 := NULL]
+
+    # extraction sites with a visible site in this HUC2
+    extraction_ids <- Array$create(unique(crosswalk_lite$extraction_siteSR_id))
+
+    # leading columns of the output
+    lead_cols <- c("siteSR_id", "flag_grouped_extraction", "extraction_siteSR_id",
+                   "dswe_filter", "mission", "sat_id", "date")
+
+    # back-join a chunk of the data (keyed by extraction site) to all visible
+    # sites in the group (in this HUC2)
+    backjoin_chunk <- function(tbl, fp) {
+      if (!is.null(HUC2)) {
+        tbl <- tbl$Filter(call_function("is_in", tbl$GetColumnByName("siteSR_id"),
+                                        options = list(value_set = extraction_ids,
+                                                       skip_nulls = FALSE)))
+      }
+      dt <- as.data.frame(tbl)
+      setDT(dt)
+      n_extraction_sites <- uniqueN(dt$siteSR_id)
+      setnames(dt, "siteSR_id", "extraction_siteSR_id")
+      dt <- merge(dt, crosswalk_lite, by = "extraction_siteSR_id",
+                  allow.cartesian = TRUE, sort = FALSE)
+      if (is.null(HUC2) && uniqueN(dt$extraction_siteSR_id) < n_extraction_sites) {
+        warning("Some extraction sites were not found in the crosswalk and were dropped.")
+      }
+      setorder(dt, siteSR_id)
+      setcolorder(dt, c(lead_cols, setdiff(names(dt), lead_cols)))
+      dt
+    }
+
+    # make a file path name
+    save_to_fpn <- if (file_type == "feather") {
+      file.path(out_dir,
+                paste0("siteSR_", mission_name, "_", dswe, "_",
+                       qa_identifier, ".feather"))
+    } else {
+      file.path(out_dir,
+                paste0("siteSR_",
+                       if (!is.null(HUC2)) {
+                         if (is.na(HUC2)) "noHUC2_" else paste0("HUC2_", HUC2, "_")
+                       },
+                       mission_name,
+                       "_",
+                       dswe,
+                       "_v",
+                       qa_identifier,
+                       ".csv"))
+    }
+
+    # stream the chunks into the output file
+    chunks <- chain_arrow_chunks(fp, backjoin_chunk)
+    if (file_type == "feather") {
+      stream_chunks_to_feather(chunks, save_to_fpn)
+    } else {
+      stream_chunks_to_csv(chunks, save_to_fpn)
+    }
+
+    return(save_to_fpn)
+
+  }
+
 }

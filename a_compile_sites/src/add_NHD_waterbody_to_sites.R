@@ -1,21 +1,21 @@
 #' @title Add NHD waterbody identifier to sites
 #' 
 #' @description
-#' Using nhdPlusTools::get_waterbody() or NHD Best Resolution shapefile for 
-#' non-CONUS HUC4's, assign a NHD identifier to each lake/reservoir site to 
+#' Using the NHD Best Resolution GeoPackage for each HUC4, assign a NHD identifier to each lake/reservoir site to 
 #' associate them with a specific waterbody
 #' 
 #' @param sites_with_huc simple feature object of sites to pair with waterbodies
 #' @param huc4 4-digit character string to filter sites by
 #' @param GEE_buffer numeric value of buffer for GEE site extraction in meters
-#' @param huc8_wbd sf object containing staged huc8 objects from TNM
+#' @param HUC4_manifest tibble from `get_bestres_manifest()` with huc4, url, and
+#' etag columns
 #' 
 #' @returns a list object of a simple feature object of sites with additional fields from 
 #' NHDPlusV2 or NHD Best Resolution file, as well as flags for waterbody 
 #' assignment and a dataframe of intersections
 #' 
 #' 
-add_NHD_waterbody_to_sites <- function(sites_with_huc, huc4, GEE_buffer, huc8_wbd) {
+add_NHD_waterbody_to_sites <- function(sites_with_huc, huc4, GEE_buffer, HUC4_manifest) {
   
   message(paste0("Assigning NHD waterbodies to sites within ", huc4))
   
@@ -39,87 +39,44 @@ add_NHD_waterbody_to_sites <- function(sites_with_huc, huc4, GEE_buffer, huc8_wb
     # return null from function
     if (nrow(huc4_lake_points) == 0) { return( NULL ) }
     
-    # if huc4 < 1900 (conus points), we can use nhdplustools, otherwise we have to 
-    # download from the national map.
-    if (huc4 < 1900) {
-      
-      # getting the huc04 AOI can fail along boundaries of the US/Canada & US/Mexico
-      # so here, if the huc4 call doesn't work, we'll use the wbd sf object used
-      # to define the HUC8's to begin with.
-      # get the aoi of the huc for grabbing waterbodies
-      huc4_aoi <- get_huc(id = huc4, type = "huc04")
-      
-      if (is.null(huc4_aoi)) {
-        if (st_crs(huc8_wbd) != st_crs(huc4_lake_points)) {
-          huc4_lake_points <- st_transform(huc4_lake_points, st_crs(huc8_wbd))
-        }
-        # filter huc8 by huc4 digits
-        huc4_aoi <- huc8_wbd %>% 
-          filter(grepl(huc4, huc8))
-        # and then make sure that there are no huc8's that we included that we
-        # don't care about
-        huc4_aoi <- huc4_aoi[huc4_lake_points, ] %>% 
-          st_bbox() %>% 
-          st_as_sfc()
-      }
-      
-      # get the waterbodies in the huc
-      huc4_wbd <- get_waterbodies(AOI = huc4_aoi) %>%
-        # filter to match wbd type of lakeSR
-        filter(ftype %in% c("Reservoir", "LakePond", "Estuary")) %>%
-        select(wb_nhd_id = comid, 
-               wb_gnis_id = gnis_id, 
-               wb_gnis_name = gnis_name, 
-               wb_fcode = fcode, 
-               wb_areasqkm = areasqkm) %>%
-        # add column to merge after st_intersects()
-        rowid_to_column("wbd_id") %>% 
-        mutate(wb_nhd_source = "NHDPlusv2",
-               wb_nhd_id = as.character(wb_nhd_id))
-      
-    } else {
-      
-      # if huc4 >= 1900, process differently, as nhdtools wbd is limited to CONUS
-      
-      # make sure the geopackage hasn't already been downloaded
-      if (!file.exists(file.path("a_compile_sites/nhd/",
-                                 paste0("NHD_H_", huc4, "_HU4_GPKG.gpkg")))) {
-        
-        # but if it isn't, download it!
-        
-        # set timeout so that... this doesn't timeout
-        options(timeout = 60000)
-        
-        # url for the NHD Best Resolution for HUC4
-        url = paste0("https://prd-tnm.s3.amazonaws.com/StagedProducts/Hydrography/NHD/HU4/GPKG/NHD_H_", huc4, "_HU4_GPKG.zip")
-        download.file(url, destfile = file.path("a_compile_sites/nhd/", 
-                                                paste0(huc4, ".zip")))
-        
-        unzip(file.path("a_compile_sites/nhd/", 
-                        paste0(huc4, ".zip")), 
-              exdir = "a_compile_sites/nhd/")
-        
-        # remove zip
-        unlink(file.path("a_compile_sites/nhd/", 
-                         paste0(huc4, ".zip")))
-      }
-      
-      # open the NHDWaterbody layer, coerce to a {sf} object
-      huc4_wbd <- st_read(file.path("a_compile_sites/nhd/",
-                                    paste0("NHD_H_", huc4, "_HU4_GPKG.gpkg")),
-                          layer = "NHDWaterbody") %>% 
-        # filter the waterbodies for ftypes of interest. 390 = lake/pond; 
-        # 436 = res, 493 = estuary
-        filter(ftype %in% c(390, 436, 493)) %>% 
-        select(wb_nhd_id = permanent_identifier, 
-               wb_gnis_id = gnis_id, 
-               wb_gnis_name = gnis_name, 
-               wb_fcode = fcode, 
-               wb_areasqkm = areasqkm) %>% 
-        rowid_to_column("wbd_id") %>% 
-        mutate(wb_nhd_source = "NHDBestRes",
-               wb_nhd_id = as.character(wb_nhd_id))
+    # all HUC4s (including those in CONUS) use NHD Best Resolution, downloaded
+    # from The National Map if not already present locally
+    gpkg_path <- download_bestres_gpkg(huc4, HUC4_manifest)
+    
+    # open the NHDWaterbody layer, coerce to a {sf} object. only read the
+    # waterbodies of interest (390 = lake/pond; 436 = res, 493 = estuary) that
+    # fall in a bounding box around the lake sites in this HUC4 (padded by ~0.02
+    # degrees, >> the 500 m assignment distance). this avoids loading and
+    # validating every waterbody in the HUC4, which can exhaust worker memory.
+    # the filter must be in the CRS of the layer.
+    wb_layer_crs <- st_layers(gpkg_path)$crs[[which(st_layers(gpkg_path)$name == "NHDWaterbody")]]
+    site_bbox <- st_bbox(st_transform(huc4_lake_points, 4326))
+    pad <- 0.02
+    site_bbox[c("xmin", "ymin")] <- site_bbox[c("xmin", "ymin")] - pad
+    site_bbox[c("xmax", "ymax")] <- site_bbox[c("xmax", "ymax")] + pad
+    bbox_wkt <- site_bbox %>%
+      st_as_sfc() %>%
+      st_transform(wb_layer_crs) %>%
+      st_as_text()
+    
+    wb_query <- "SELECT * FROM NHDWaterbody WHERE ftype IN (390, 436, 493)"
+    huc4_wbd <- st_read(gpkg_path, query = wb_query, wkt_filter = bbox_wkt,
+                        quiet = TRUE)
+    
+    # if no waterbodies fall in the bbox, fall back to the whole layer so that
+    # every site still gets a nearest waterbody
+    if (nrow(huc4_wbd) == 0) {
+      huc4_wbd <- st_read(gpkg_path, query = wb_query, quiet = TRUE)
     }
+    
+    huc4_wbd <- huc4_wbd %>% 
+      select(wb_nhd_id = permanent_identifier, 
+             wb_gnis_id = gnis_id, 
+             wb_gnis_name = gnis_name, 
+             wb_fcode = fcode, 
+             wb_areasqkm = areasqkm) %>% 
+      rowid_to_column("wbd_id") %>% 
+      mutate(wb_nhd_id = as.character(wb_nhd_id))
     
     # per usual, make sure geo is valid
     # try to make valid polygons 
@@ -145,13 +102,13 @@ add_NHD_waterbody_to_sites <- function(sites_with_huc, huc4, GEE_buffer, huc8_wb
       }
     }
     
-    # NHD Best res is often in other crs (NAD83), so the points need to be converted if 
-    # the polygons are.
-    
-    if (st_crs(huc4_wbd) != st_crs(huc4_lake_points)) {
-      huc4_lake_points <- huc4_lake_points %>% 
-        st_transform(crs = st_crs(huc4_wbd))
-    }
+    # work in a local UTM zone using planar geometry (see set_local_utm())
+    s2_state <- sf_use_s2()
+    on.exit(sf_use_s2(s2_state), add = TRUE)
+    sf_use_s2(FALSE)
+    local <- set_local_utm(huc4_lake_points, huc4_wbd)
+    huc4_lake_points <- local$points
+    huc4_wbd <- local$features
     
     buffered_points <- st_buffer(huc4_lake_points, GEE_buffer)
     intersections <- st_intersects(buffered_points, huc4_wbd)
@@ -192,37 +149,14 @@ add_NHD_waterbody_to_sites <- function(sites_with_huc, huc4, GEE_buffer, huc8_wb
         # add distance to waterbody for rbind later, since these are WITHIN a waterbody
         mutate(dist_to_wb = NA)
       
-      # get coordinates to calculate UTM zone. This is an adaptation of code from
-      # Xiao Yang's code in EE - Yang, Xiao. (2020). Deepest point calculation 
-      # for any given polygon using Google Earth Engine JavaScript API 
-      # (Version v1). Zenodo. https://doi.org/10.5281/zenodo.4136755
-      # we're going to make the assumption that all points in the HUC4 are in the
-      # same UTM zone
-      coord_for_UTM <- matched %>% st_coordinates()
-      mean_x <- mean(coord_for_UTM[, 1])
-      mean_y <- mean(coord_for_UTM[, 2])
-      # calculate the UTM zone using the mean value of Longitude for the sites
-      utm_suffix <- as.character(ceiling((mean_x + 180) / 6))
-      utm_code <- if_else(mean_y >= 0,
-                          # EPSG prefix for N hemisphere
-                          paste0('EPSG:326', utm_suffix),
-                          # for S hemisphere
-                          paste0('EPSG:327', utm_suffix))
-      # transform points and waterbodies to UTM
-      transformed_waterbodies <- st_transform(huc4_wbd, 
-                                              crs = utm_code)
-      transformed_points <- st_transform(matched,
-                                         crs = utm_code)
-      
-      
       # cast the waterbodies into a linestrings to measure distance
-      waterbody_boundary <- st_cast(st_geometry(transformed_waterbodies), "MULTILINESTRING") %>% 
+      waterbody_boundary <- st_cast(st_geometry(huc4_wbd), "MULTILINESTRING") %>% 
         # dissolve these into a single geometry, since the identity of the line doesn't
         # matter
         st_union()
       
       # measure the distance, rounded to integer, set as numeric (otherwise comes back as a matrix)
-      matched$dist_to_shore <- as.numeric(round(st_distance(transformed_points, waterbody_boundary)))
+      matched$dist_to_shore <- as.numeric(round(st_distance(matched, waterbody_boundary)))
       
       # and provide a list of ids for filtering unmatched
       matched_siteSR_id <- matched$siteSR_id
@@ -237,19 +171,13 @@ add_NHD_waterbody_to_sites <- function(sites_with_huc, huc4, GEE_buffer, huc8_wb
     # waterbody and the distance to that waterbody. For each of them,
     # arrange by wbd_id for proper st_distance measure.
     unmatched <- huc4_lake_points %>%
-      filter(!siteSR_id %in% matched_siteSR_id) %>%
-      mutate(wbd_id = st_nearest_feature(., huc4_wbd)) %>%
-      left_join(., huc4_wbd %>% st_drop_geometry()) %>%
-      arrange(wbd_id)
-    
-    huc4_unmatched <- unmatched %>%
-      select(siteSR_id, wbd_id) %>%
-      st_drop_geometry() %>%
-      right_join(huc4_wbd, .) %>%
-      arrange(wbd_id)
+      filter(!siteSR_id %in% matched_siteSR_id)
+    nearest_wbd <- st_nearest_feature(unmatched, huc4_wbd)
     
     unmatched <- unmatched %>%
-      mutate(dist_to_wb = as.numeric(round(st_distance(unmatched, huc4_unmatched, by_element = TRUE)))) %>% 
+      mutate(wbd_id = huc4_wbd$wbd_id[nearest_wbd]) %>% 
+      left_join(., huc4_wbd %>% st_drop_geometry()) %>%
+      mutate(dist_to_wb = round(distance_to_nearest_feature(., huc4_wbd, nearest_wbd))) %>% 
       # if the distance to the waterbody is > 500m, recode all the waterbody info
       mutate(across(all_of(c("wb_nhd_id", "wb_gnis_id", "wb_gnis_name", "wb_areasqkm")),
                     ~ if_else(dist_to_wb > 500,

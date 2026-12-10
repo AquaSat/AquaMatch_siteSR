@@ -19,6 +19,11 @@ here](https://aquasat.github.io/AquaMatch_lakeSR/index.html). We strongly
 recommend reading through the user guide if you are using data that result from
 this pipeline.
 
+**If you do not need to re-run any portion of this workflow, please refer to the
+[AquaMatchr](https://github.com/AquaSat/AquaMatchr) package for streamlined data
+access and functionality across the suite of AquaMatch data products, including
+siteSR.**
+
 ## Note
 
 Landsat remote sensing images used in analyses courtesy of the United States
@@ -31,13 +36,13 @@ siteSR relies on a configuration file (`config.yml`) to run specific profiles
 that determine what operations are being run. The file contains two
 configuration profiles: "default" and "admin_update".
 
--   "default" runs the pipeline using publicly-stable versions of datasets from
-    a previously run pipeline. It requires a Google email address to complete
-    the pipeline
+- "default" runs the pipeline using publicly-stable versions of datasets from a
+  previously run pipeline. It requires a Google email address to complete the
+  pipeline
 
--   "admin_update" is intended for use by ROSSyndicate members when updating
-    siteSR datasets, creating publicly-stable versions of siteSR to be stored in
-    the AquaMatch_siteSR repository.
+- "admin_update" is intended for use by ROSSyndicate members when updating
+  siteSR datasets, creating publicly-stable versions of siteSR to be stored in
+  the AquaMatch_siteSR repository.
 
 This pipeline does not apply handoff coefficients between Landsat missions,
 which are imperative for analyzing the data that overlap multiple sensors. See
@@ -65,14 +70,22 @@ them all.
 packages <- c("arrow",
               "config",
               "crew",
-              "nhdplusTools",
+              "curl",
+              "data.table",
+              "dataRetrieval",
+              "ggrepel",
+              "googledrive",
+              "hydrogeofetch",
               "polylabelr",
+              "RANN",
               "reticulate",
               "rmapshaper",
               "sf", 
+              "stringi",
               "tarchetypes",
               "targets",
               "tidyverse",
+              "viridis",
               "xml2",
               "yaml")
 
@@ -166,14 +179,32 @@ computer:
 parallel::detectCores()
 ```
 
-And this code chunk will run the pipeline:
+And this code chunk will run the pipeline. Before the pipeline runs, we check
+whether your configuration would only download the published siteSR files (all
+on/off settings in `config.yml` are FALSE), which the
+[AquaMatchr](https://github.com/AquaSat/AquaMatchr) package provides, and, if
+so, ask whether to continue. Then, we check whether any group that your
+configuration runs would write files under a version label that is already
+published (listed in the Drive id files in this repository):
+`collated_site_version` if `compile_locations: TRUE`, the GEE `run_date` in
+`gee_config.yml` if `run_pekel: TRUE` or `run_GEE: TRUE`, and `qa_version` if
+`run_QA: TRUE`. If so, it lists them and asks whether to continue. With
+`share_to_Drive: TRUE`, continuing overwrites the published files on Google
+Drive; otherwise, your local files would have the published labels but may
+contain different data. If this is not intentional, answer "no" and change the
+version(s) in the configuration files. The check uses the configuration
+settings, not which targets are out of date, so it asks even if the targets that
+would write the files are up to date. The pipeline only runs if you continue
+past both checks.
 
-```{r run_targets, echo = F}
+The general configuration settings themselves are checked when the pipeline is
+defined (`src/check_siteSR_config.R`), so an invalid combination of settings
+stops before any target runs.
+
+```{r run_targets}
 library(targets)
+source("src/check_download_only.R")
+source("src/check_version_reuse.R")
 
-# for the purposes of this document, we comment out the following lines, as they may take a long time to run depending on configuration settings. Double check configuration before proceeding. 
-
-# tar_make()
-
-# tar_visnetwork()
+if (check_download_only() && check_version_reuse()) tar_make()
 ```
