@@ -22,8 +22,8 @@
 #' @param metadata_files vector of file paths to the metadata files associated
 #' with the Landsat stack
 #' @param collated_files vector of file paths to the collated Landsat data files
-#' to be processed: Parquet files, or feather files for versions published for
-#' v2026-10-29 and earlier.
+#' to be processed: Parquet files (feather files from earlier versions of this
+#' workflow are also read).
 #' @param qa_identifier date string formatted yyyy-mm-dd used to version the
 #' qa process. This is set in the general configuration yaml under `qa_version`
 #' @param min_no_pix Minimum number of pixels contributing to the summary

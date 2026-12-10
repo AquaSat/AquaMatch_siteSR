@@ -2,9 +2,9 @@
 #'
 #' @description
 #' Reads a Parquet or feather (Arrow IPC) file, by file extension. The collated
-#' files (-c-) are now Parquet files, but the collated files published for
-#' v2026-10-29 and earlier are feather files, so the -d- functions that read
-#' the collated files use this function.
+#' files (-c-) are Parquet files (including those published for v2026-10-29);
+#' feather files from earlier versions of this workflow are also read, so the
+#' -d- functions that read the collated files use this function.
 #'
 #' @param fp file path of the file to read
 #' @param ... arguments passed to `arrow::read_parquet()` or

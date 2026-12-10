@@ -1,8 +1,8 @@
 #' @title Helpers to stream Arrow files through R in chunks
 #'
 #' @description
-#' The collated files (Parquet, or feather for versions published for 
-#' v2026-10-29 and earlier) and QA'd files (feather) are too large to load 
+#' The collated files (Parquet, or feather from earlier versions of
+#' this workflow) and QA'd files (feather) are too large to load 
 #' whole, so the -d- functions read them a chunk at a time, process each
 #' chunk in R (data.table), and write the results straight back to disk. Row
 #' order is preserved throughout, and all QA steps are row-wise, so the output

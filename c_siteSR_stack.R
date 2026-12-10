@@ -348,14 +348,14 @@ if (config::get(config = general_config)$run_GEE) {
               version_path <- paste0(b_yml$proj_folder,
                                      paste0("collated_raw_v", b_yml$run_date, "/"))
             }
-            # check for doubles!
-            drive_ls(version_path)
+            # check for path
+            drive_ls(path = version_path)
           }, error = function(e) {
             # if there is an error, check both the 'collated_raw' folder and the 'version'
             # folder
             drive_mkdir(path = parent_folder, name = paste0("collated_raw_v", b_yml$run_date))
           })
-          return(version_path)
+          version_path
         },
         packages = "googledrive",
         cue = tar_cue("always")

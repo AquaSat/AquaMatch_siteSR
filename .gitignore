@@ -10,6 +10,7 @@ _targets/
 
 # Ignore data file types
 **.feather
+**.parquet
 **.rds
 
 # Other

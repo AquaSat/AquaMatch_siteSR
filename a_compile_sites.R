@@ -325,7 +325,9 @@ if (config::get(config = general_config)$compile_locations) {
     # 2 = HUC8 mismatch between Water Quality Portal HUCEightDigitCode assignment 
     # and hydrogeofetch assignment
     # 3 = HUCEightDigitCode was assigned to a site type of estuary, but not able 
-    # to be assigned using the hydrogeofetch method
+    # to be assigned using the hydrogeofetch method (NOTE: the published site 
+    # information file applies 3 to any site type, and sets empty-string HUC8s to NA,
+    # via `d_site_info_patch.Rmd`; this step does not yet, see #49)
     # 4 = HUC8 unable to be assigned for site location using the hydrogeofetch 
     # method and was not provided by WQP/NWIS site information
     

@@ -4,8 +4,8 @@
 #' This function filters metadata columns and optionally stores the file
 #' in a version other than .feather. 
 #'
-#' @param file file path to the collated metadata file (Parquet, or feather for
-#' versions published for v2026-10-29 and earlier) to be updated and prepared 
+#' @param file file path to the collated metadata file (Parquet, or feather from
+#' earlier versions of this workflow) to be updated and prepared 
 #' for export. File name must include `metadata`.
 #' @param file_type output file type (either "csv" or "feather")
 #' @param gee_identifier date string formatted yyyy-mm-dd used to version the
@@ -80,7 +80,7 @@ prep_LS_metadata_for_export <- function(file,
   ext <- paste0(".", file_type)
   
   # do some string-replace to create the new fn (collated files are Parquet
-  # files, or feather files for versions published for v2026-10-29 and earlier)
+  # files; feather files from earlier versions of this workflow are also handled)
   out_fn <- str_replace(fn, 
                         paste0(gee_identifier, "\\.(feather|parquet)$"), 
                         paste0("v", qa_identifier, ext)) 
