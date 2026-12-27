@@ -52,44 +52,120 @@ additional guidance on this matter.
 
 ## Install necessary packages
 
-```{r package_installer, echo = F}
-package_installer <- function(x) {
-  if (x %in% installed.packages()) {
-    print(paste0("{", x ,"} package is already installed."))
-    } else {
-      install.packages(x)
-      print(paste0("{", x ,"} package has been installed."))
-    }
+To help the pipeline run smoothly, we provide the package versions that we used to
+successfully run this workflow (also listed in the [user guide section on software
+settings](https://aquasat.github.io/AquaMatch_lakeSR/)). You are welcome to use
+other versions, but you may experience errors or small differences in the output
+that we have not seen or tested for. If you run into trouble, please try the
+listed package versions first.
+
+We ran this workflow on a Mac (Apple silicon, macOS 26.6, R 4.6.1), and have not
+tested it on Windows or Linux. The same package versions should be available on
+other operating systems, but they may install or behave differently, particularly
+{sf} (which relies on the GDAL, GEOS, and PROJ system libraries) and the Python
+environment used for Earth Engine. You may need to do some additional
+troubleshooting for your system, even with the listed versions.
+
+For each package, the function below:
+
+- installs the listed version if the package is missing
+- updates the package to the listed version if yours is older (**this will
+  replace the version in your R library**)
+- keeps your version if it is newer, and notes it. To use the listed version
+  instead, run `remotes::install_version()` for that package.
+
+If you would rather manage packages yourself, you can skip this section. Run it in
+a fresh R session, before loading any packages.
+
+Versions that are no longer the current CRAN release are installed from source,
+which requires [Rtools](https://cran.r-project.org/bin/windows/Rtools/) on
+Windows or the Xcode command line tools on a Mac. {sf} also requires the GDAL,
+GEOS, and PROJ system libraries ([instructions
+here](https://r-spatial.github.io/sf/#installing)).
+
+```{r package_installer}
+# compare the installed version of a package with the listed version
+version_status <- function(x, version) {
+  if (!nzchar(system.file(package = x))) return("missing")
+  installed <- packageVersion(x)
+  if (installed < version) "older" else if (installed > version) "newer" else "same"
+}
+
+package_installer <- function(x, version, cran) {
+  status <- version_status(x, version)
+  if (status == "same") {
+    message("{", x, "} ", version, " is already installed.")
+    return(invisible())
   }
+  if (status == "newer") {
+    message("{", x, "} ", packageVersion(x), " is installed, which is newer than ",
+            "the version we used (", version, "). Keeping your version.")
+    return(invisible())
+  }
+  if (x %in% rownames(cran) && package_version(cran[x, "Version"]) == version) {
+    # listed version is the current release, so a binary can be used
+    install.packages(x, repos = "https://cloud.r-project.org")
+  } else {
+    if (!requireNamespace("remotes", quietly = TRUE)) {
+      install.packages("remotes", repos = "https://cloud.r-project.org")
+    }
+    remotes::install_version(x, version = version, upgrade = "never",
+                             repos = "https://cloud.r-project.org")
+  }
+}
 ```
 
-List packages that need to be checked for install, and walk the function along
-them all.
+List the version of each package that we used, and walk the function along them
+all.
 
-```{r walk_package_installer, message = F}
-packages <- c("arrow",
-              "config",
-              "crew",
-              "curl",
-              "data.table",
-              "dataRetrieval",
-              "googledrive",
-              "hydrogeofetch",
-              "polylabelr",
-              "RANN",
-              "reticulate",
-              "rmapshaper",
-              "sf", 
-              "stringi",
-              "tarchetypes",
-              "targets",
-              "tidyverse",
-              "tigris",
-              "viridis",
-              "xml2",
-              "yaml")
+```{r walk_package_installer}
+packages <- c("arrow" = "26.0.1",
+              "config" = "0.3.2",
+              # avoid 1.3.1, it stops workers in the middle of a task
+              "crew" = "1.3.3",
+              "curl" = "8.1.0",
+              "data.table" = "1.18.6.1",
+              "dataRetrieval" = "2.7.25",
+              "googledrive" = "2.2.0",
+              "hydrogeofetch" = "2.0.3",
+              "polylabelr" = "1.0.0",
+              "RANN" = "2.6.2",
+              "reticulate" = "1.46.0",
+              "rmapshaper" = "0.6.1",
+              "sf" = "1.1-1",
+              "stringi" = "1.8.9",
+              "tarchetypes" = "0.14.1",
+              "targets" = "1.12.0",
+              "tidyverse" = "2.0.0",
+              "tigris" = "2.2.1",
+              "viridis" = "0.6.5",
+              "xml2" = "1.6.0",
+              "yaml" = "2.3.12")
 
-lapply(packages, package_installer)
+cran <- available.packages(repos = "https://cloud.r-project.org")
+
+for (x in names(packages)) {
+  package_installer(x, version = packages[[x]], cran = cran)
+}
+
+# summarize any differences from the listed versions (this does not stop the
+# workflow)
+status <- mapply(version_status, names(packages), packages)
+
+newer <- names(packages)[status == "newer"]
+if (length(newer) > 0) {
+  message("Newer than the versions we used (this is usually fine): ",
+          paste0(newer, " (", sapply(newer, \(x) as.character(packageVersion(x))),
+                 ", we used ", packages[newer], ")", collapse = ", "))
+}
+
+not_updated <- names(packages)[status %in% c("missing", "older")]
+if (length(not_updated) > 0) {
+  warning("These packages are missing or older than the versions we used, so the ",
+          "pipeline may not run smoothly: ",
+          paste0(not_updated, " (", packages[not_updated], ")", collapse = ", "),
+          ". Try restarting R and running this section again.")
+}
 ```
 
 ## Confirm Google Drive authorization

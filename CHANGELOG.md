@@ -134,7 +134,24 @@ The bookdown that documents this workflow is in the
   out of the visibility assessment and all later acquisition steps, so
   `flag_RS_visible` is always 0. These sites were previously flagged 3 or 4.
 
+- **RS-visible sites without data are flagged** (`find_sites_without_data()`,
+  target `d_site_data_flags`): the site information file has a new column,
+  `flag_no_data` (0 = has data, 1 = no data returned from Earth Engine, 2 = data
+  returned but no records passed QA, NA = not RS-visible).
+  In v2026-12-22, 52,321 of 423,203 RS-visible sites are flagged 1 and 4,671
+  are flagged 2. Sites flagged 1 are mostly ocean and coastal sites: the
+  hillshade and hill shadow masks in the pull use the MERIT DEM, which has no
+  values over the ocean, so all pixels at these sites are masked.
+
 ### Changed
+- **Recommended R package versions are listed** (`run_targets.Rmd`): to help the
+  pipeline run smoothly, the package installer now installs or updates packages
+  that are missing or older than the versions we used (listed in the bookdown,
+  ch. 03), rather than only checking that each package is installed. Newer
+  versions are kept and noted, and differences do not stop the workflow. {crew}
+  is listed as 1.3.3 because 1.3.1 stops workers in the middle of a task (e.g.
+  `a_sites_add_HUC8`: "the crew worker of task ... crashed"); this was fixed in
+  {crew} 1.3.2.
 - **`siteSR_id` values differ from earlier releases.** Ids are assigned by row
   number when sites are compiled, so the ids in this release do not match those
   in previous versions.

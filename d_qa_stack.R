@@ -131,8 +131,21 @@ if (config::get(config = general_config)$run_QA) {
       packages = c("data.table", "tidyverse", "arrow", "stringi")
     ),
 
+    # flag the RS-visible sites that have no data in the siteSR files, either
+    # because nothing was returned from Earth Engine (mostly ocean and coastal
+    # sites, see find_sites_without_data()) or because no records passed QA
+    tar_target(
+      name = d_site_data_flags,
+      command = find_sites_without_data(crosswalk = c_site_crosswalk,
+                                        collated_files = c_collated_siteSR_files,
+                                        qa_files = d_qa_Landsat_files),
+      packages = c("tidyverse", "arrow"),
+      deployment = "main" # arrow uses multiple cores
+    ),
+
     # site information for all sites compiled upstream, with a flag for whether
-    # the site is RS-visible, and the grouping/extraction site information for the
+    # the site is RS-visible, a flag for whether RS-visible sites have no data
+    # (NA for sites that are not RS-visible), and the grouping/extraction site information for the
     # visible sites. This is the companion to the pull data, which are not
     # annotated with site-level information.
     tar_target(
@@ -143,7 +156,9 @@ if (config::get(config = general_config)$run_QA) {
                  flag_RS_visible = as.integer(siteSR_id %in% c_site_crosswalk$siteSR_id)) %>%
           left_join(c_site_crosswalk, by = "siteSR_id") %>%
           mutate(flag_grouped_extraction = as.integer(n_sites_in_cluster > 1)) %>%
-          relocate(siteSR_id, flag_RS_visible, huc2)
+          left_join(d_site_data_flags %>% select(siteSR_id, flag_no_data),
+                    by = "siteSR_id") %>%
+          relocate(siteSR_id, flag_RS_visible, flag_no_data, huc2)
       }
     ),
 

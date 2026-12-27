@@ -25,7 +25,8 @@
 #' `download_drive_file()` in src/download_drive_file.R), the most recent file
 #' is used when names are duplicated on Drive, empty files on Drive are skipped
 #' with a warning, and collation stops if a file's columns differ from the
-#' other files'.
+#' other files'. Metadata files with only line breaks (exported by EE when no
+#' scenes match the path-row and mission group) are also skipped with a warning.
 #'
 #' - `collate_metadata_from_drive()` collates the metadata files for a mission
 #'   group (these are small, so are read in memory).
@@ -107,6 +108,15 @@ collate_metadata_from_drive <- function(drive_contents,
       fp <- download_drive_file(files$id[i], files$name[i], files$drive_size[i],
                                 download_dir,
                                 existing_dirs = legacy_download_dirs(yml))
+      # when no scenes match a path-row and mission group (e.g. all are above
+      # the cloud threshold), EE exports a metadata file with only line breaks
+      # (2 bytes, without a header), so there is nothing to collate
+      if (file.size(fp) < 100 && !any(grepl("\\S", readLines(fp, warn = FALSE)))) {
+        warning("No scenes in metadata file '", files$name[i], "', skipping.",
+                call. = FALSE)
+        if (dirname(fp) == download_dir) unlink(fp)
+        return(NULL)
+      }
       # an unreadable metadata file must not be skipped: QA drops all data from
       # scenes without metadata, so stop and name the file
       data <- tryCatch(fread(fp),
