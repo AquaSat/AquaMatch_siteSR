@@ -74,12 +74,6 @@ The bookdown that documents this workflow is in the
   the best `flag_wb`/`flag_fl`, then the medoid, then the lowest `siteSR_id`.
   Groups are built greedily from a deterministic spatial ordering, so that the
   groups are reproducible, using {RANN} for the neighbor search.
-- **Site-grouping examples for the AquaMatch bookdown in the lakeSR repository**
-  (new targets `c_crosswalk_examples`, `c_export_crosswalk_examples`, and
-  `c_crosswalk_examples_Drive_id`, only when `run_GEE` is TRUE). Selects
-  example groups by rule from `c_site_crosswalk` and collects the NHD
-  geometries for them, then exports the (small) result to Drive for the lakeSR
-  workflow. 
 - **One combined Earth Engine export per mission group and chunk** summarizes
   all configured DSWE variants (`DSWEcombo1-1a`, etc.), aligned with the lakeSR
   pull (`c_siteSR_script`). The combined files are split by DSWE variant during
@@ -105,21 +99,14 @@ The bookdown that documents this workflow is in the
   `extraction_flag_thermal_TM/ETM/TIRS_shoreline`). The flags describe the area
   summarized in GEE, so the extraction site's flags apply to every site in the
   group.
-- The QA step saves the record counts behind its summary figures
-  (`d_qa_stack/qa/{mission_id}_{DSWE}_drop_summary.csv`: unfiltered records,
-  and records after each filter) and the number of rows in each published
-  feather file (`d_qa_stack/qa/{mission_id}_{DSWE}_published_rows.csv`,
-  `sort_qa_Landsat_data()` with `file_type = "feather"`), so the bookdown
-  captions can cite the counts instead of hard-coding them.
 
 - **Path-row completeness check and re-run** (`c_pathrow_completeness`,
   `c_rerun_missing_pathrows`, `c_siteSR_contents_initial`,
   `c_siteSR_stack/src/check_pathrow_completeness.R`): after the Earth Engine
   tasks finish, the files on Drive are compared with the path-rows that were
   sent. Each path-row must have a metadata file and a site file for every chunk
-  of 5,000 sites for both LS457 and LS89 (run against the v2026-10-29 folder, it
-  finds the three missing chunks: LS457 015034 chunk 0, LS457 016041 chunk 1,
-  LS89 027027 chunk 0). Missing files are written to
+  of 5,000 sites for both LS457 and LS89 (tested on an export folder
+  with three missing chunks, all of which it found). Missing files are written to
   `c_siteSR_stack/out/missing_pathrows_v{run_date}.csv`, re-sent to Earth
   Engine, and merged into the export folder. `c_siteSR_contents` (the file list
   used for collation) is now made after the re-run, and stops if any path-rows
@@ -148,10 +135,7 @@ The bookdown that documents this workflow is in the
   pipeline run smoothly, the package installer now installs or updates packages
   that are missing or older than the versions we used (listed in the bookdown,
   ch. 03), rather than only checking that each package is installed. Newer
-  versions are kept and noted, and differences do not stop the workflow. {crew}
-  is listed as 1.3.3 because 1.3.1 stops workers in the middle of a task (e.g.
-  `a_sites_add_HUC8`: "the crew worker of task ... crashed"); this was fixed in
-  {crew} 1.3.2.
+  versions are kept and noted, and differences do not stop the workflow. 
 - **`siteSR_id` values differ from earlier releases.** Ids are assigned by row
   number when sites are compiled, so the ids in this release do not match those
   in previous versions.
@@ -203,8 +187,7 @@ The bookdown that documents this workflow is in the
   each file was rewritten with whatever versions were in the Drive `targets/`
   folder, so the ids for earlier versions were lost when a new Drive project
   folder was used. The configuration check stops if the id file for a
-  downloaded target and version does not exist or does not list it. The
-  existing files were renamed for their versions (2026-10-26 and 2026-10-29).
+  downloaded target and version does not exist or does not list it.
 - **NHD waterbody and flowline assignment uses NHD Best Resolution for all
   HUC4s** (targets `a_sites_by_HUC4`, `a_add_NHD_waterbody_info`, and
   `a_add_NHD_flowline_info`). Previously, NHDPlusV2 was used for CONUS and NHD
@@ -232,7 +215,7 @@ The bookdown that documents this workflow is in the
   national polygons (which used several GB per branch and crashed {crew}
   workers). The files of sites unable to be assigned a HUC8 are now named by
   source and harmonized site type
-  (`a_compile_sites/out/failed_HUC/[source]_[site type]_sites_unable_to_assign_HUC08.csv`).
+  (`a_compile_sites/out/failed_HUC/[collated_site_version]/[source]_[site type]_sites_unable_to_assign_HUC08.csv`).
 - **Earth Engine pull settings** (`c_siteSR_script`): locations are sorted
   spatially before chunking, the hillshadow neighborhood is 100 pixels, the
   LS89 aerosol band (Band 1) is no longer used to screen pixels for unrealistic
@@ -253,14 +236,14 @@ The bookdown that documents this workflow is in the
   (`c_make_collated_point_files`, one branch per mission group and first two
   digits of the WRS path, collating all DSWE variants from one read of each
   file). Each raw file is downloaded, its rows are added to the collated
-  files, and it is deleted, so the raw files (~260 GB for v2026-10-29) and the
+  files, and it is deleted, so the raw files (~139 GB for v2026-12-22) and the
   per-variant split files are never all on disk. Raw files already downloaded
   completely to `c_siteSR_stack/down/{run_date}/{LS457, LS89, metadata}/` by
   earlier versions of this workflow are read in place and kept. Site files are
   read ~64 MB at a time. `c_WRS_prefix` now comes from the names of the
   exported files, and `c_collated_siteSR_files` lists the files returned by
-  the collation targets. Checked against the v2026-10-29 collated files for
-  LS89 WRS paths 000-009 (Landsat 8 and 9, DSWE1 and DSWE1a) and the LS89
+  the collation targets. Checked against files collated with the previous
+  targets from the same raw files, for LS89 WRS paths 000-009 (Landsat 8 and 9, DSWE1 and DSWE1a) and the LS89
   metadata: identical rows, columns, types, and values.
 - **The intermediary collated files are Parquet files** (targets
   `c_make_collated_metadata`, `c_make_collated_point_files`, and the -d-
@@ -272,7 +255,7 @@ The bookdown that documents this workflow is in the
   `d_Landsat_feather_files`, and the HUC2-sorted .csv targets, ported from
   lakeSR): `qa_and_document_LS()` reads the collated files a chunk of rows at a
   time and writes
-  `d_qa_stack/qa/siteSR_QA_{mission}_{DSWE}_v{qa_version}.feather` (previously
+  `d_qa_stack/qa/{qa_version}/siteSR_QA_{mission}_{DSWE}_v{qa_version}.feather` (previously
   one QA'd file per collated file), and `sort_qa_Landsat_data()` back-joins
   each chunk to the visible sites and appends it to the .csv, filtering to the
   extraction sites of the HUC2 in Arrow before the data are loaded into R.
@@ -295,7 +278,7 @@ The bookdown that documents this workflow is in the
   the tallies are fixed (see Fixed), so these columns are now retained,
   including `pCount_ir_glint`. It is 0 for DSWE1 and DSWE3 by construction
   (the DSWE water tests conflict with its criteria) and is non-zero only rarely
-  for DSWE1a: in v2026-10-29 it was non-zero in 40 of ~127 million DSWE1a
+  for DSWE1a: in v2026-12-22 it was non-zero in 41 of ~131 million DSWE1a
   records (Landsat 5, at most 3 pixels). `.csv` and `.feather` files in `d_qa_stack/export` and `d_qa_stack/out` have more
   columns than in v2025-06-06 and are larger.
 - **Feather files are read and written with `read_ipc_file()` and
@@ -305,14 +288,6 @@ The bookdown that documents this workflow is in the
   26.0.1). 
 
 ### Fixed
-- **Several Drive folders with the same name were made for one GEE run** (new
-  function `make_gee_export_folder()`, targets `b_make_pekel_folder` and
-  `c_make_siteSR_folder`): Earth Engine makes the export folder if it does not
-  exist, and the first tasks to finish could each make one (the stopped
-  2026-12-21 run made three). The folder is now made once, in
-  `drive_project_folder`, before any tasks are sent, and Earth Engine writes to it,
-  so the steps that moved the folder after the exports were removed
-  (`b_move_pekel_folder`, `c_move_siteSR_folder`, `move_gee_folder_to_parent()`).
 - **A failed WQP or NWIS site request silently dropped a whole state**
   (`get_site_info()`, targets `a_WQP_site_metadata` and `a_NWIS_site_metadata`):
   requests were wrapped in `safely()` and errors were discarded, so during an NWIS
@@ -337,7 +312,7 @@ The bookdown that documents this workflow is in the
   "no HUC8 assignment": the sites are returned with `flag_wb` = 5 or `flag_fl`
   = 6, and the HUC4 is logged (with the error message) in
   `a_compile_sites/mid/huc4_wbd_no_process.txt` / `huc4_fl_no_process.txt`.
-- `config.yml`: the `default` `pekel_gee_version` is 2026-10-29 (was
+- `config.yml`: the `default` `pekel_gee_version` is 2026-12-22 (was
   2025-10-29, which does not match any published version).
 - The Drive id files for the crosswalk
   (`c_siteSR_stack/out/site_crosswalk_drive_id_v{run_date}.csv`), the crosswalk
@@ -378,16 +353,15 @@ The bookdown that documents this workflow is in the
   `c_make_collated_point_files`, `c_download_siteSR_files`, and
   `d_retrieve_siteSR_files`; new helper `download_drive_file()`): files were
   downloaded with `try(drive_download(..., overwrite = FALSE))`, so a download
-  that was interrupted left a partial file that every later run skipped
-  (lakeSR found 41 such files in its v2026-10-29 download). Files are now
+  that was interrupted left a partial file that every later run skipped. Files are now
   downloaded to a temporary name and renamed when they match their size on
   Drive, are retried up to 3 times, and the target stops if a file still does
   not match; complete local copies are not downloaded again. When Drive has
   more than one file with the same name, the most recent is used, and files
   that are empty on Drive are skipped with a warning. This applies to the
-  Pekel downloads, the raw GEE files, and downloads of published files. None
-  of the local v2026-10-29 raw GEE (2,779) or Pekel (768) downloads were empty
-  or truncated.
+  Pekel downloads, the raw GEE files, and downloads of published files. We
+  checked a full set of local raw GEE and Pekel downloads, and none were empty or
+  truncated.
 - **UTM EPSG code was wrong for Alaska and Hawaii** in `c_siteSR_locs_filtered`:
   the code was built as `paste0("EPSG:326", zone)`, so UTM zones 1-9 were
   projected to EPSG:3261-3269, which are not UTM zones, and the site buffer was
@@ -400,8 +374,8 @@ The bookdown that documents this workflow is in the
   medium/high-aerosol pixels are masked as documented. `pCount_high_aero` was
   inverted in the same way and now counts medium/high-aerosol pixels. All
   Landsat 8/9 summaries in previous releases (e.g. v2025-06-06) are affected;
-  Landsat 4, 5, and 7 (atmospheric opacity mask) are not. Comparing the
-  2025-06-06 and 2026-10-29 runs at the same locations (DSWE1, scenes through
+  Landsat 4, 5, and 7 (atmospheric opacity mask) are not. Comparing
+  v2025-06-06 with a test run of the corrected pull at the same locations (DSWE1, scenes through
   2024-12-30), Landsat 5/7 records are 98.5% common to both runs with identical
   band values, while only ~30% of Landsat 8/9 site-scene records are common,
   mean `prop_clouds` falls from ~0.065 to ~0.017, and the share of records
@@ -425,7 +399,7 @@ The bookdown that documents this workflow is in the
   compared the column name (text) to 8 and its result was not saved, so scenes
   with image quality < 8 were included in the `siteSR_collated_metadata_*.csv`
   exports. Those scenes are now dropped (11,788 of 361,255 LS457 scenes and 45
-  of 172,374 LS89 scenes for v2026-10-29); site data were already filtered for
+  of 172,374 LS89 scenes for v2026-12-22); site data were already filtered for
   image quality in the QA step.
 - **Optical data rounding now follows radiometric resolution and is applied
   before the NIR/SWIR filter** (`d_qa_Landsat_files`): optical data are rounded

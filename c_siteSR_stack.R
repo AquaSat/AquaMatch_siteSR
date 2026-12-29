@@ -289,7 +289,7 @@ if (config::get(config = general_config)$run_GEE) {
 
     # The raw files are downloaded one at a time, their rows are added to the
     # collated files, and each raw file is deleted once read, so the raw files
-    # (~260 GB for v2026-10-29) are never all on disk at once. Re-running these
+    # (~139 GB for v2026-12-22) are never all on disk at once. Re-running these
     # targets downloads the raw files again, unless complete copies are in the
     # folders used by earlier versions of this workflow
     # (c_siteSR_stack/down/{run_date}/{LS457, LS89, metadata}/), which are read

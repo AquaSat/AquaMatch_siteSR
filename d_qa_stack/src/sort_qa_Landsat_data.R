@@ -46,8 +46,8 @@
 #' file to (`{mission_id}_{DSWE}_published_rows.csv`, only for `file_type =
 #' "feather"`; used by the bookdown). Default: `d_qa_stack/qa/`
 #' @param file_type "csv" (default) or "feather". Feather files are named
-#' `siteSR_{mission}_{DSWE}_{qa_identifier}.feather` (no "v", as published for
-#' v2026-10-29), and require `HUC2` to be NULL.
+#' `siteSR_{mission}_{DSWE}_{qa_identifier}.feather` (no "v" before the
+#' date), and require `HUC2` to be NULL.
 #'
 #' @returns file path name where output file is stored, or NULL if there is no
 #' QA'd file for the mission and DSWE setting. Silently saves a .csv or feather

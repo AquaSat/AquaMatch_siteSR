@@ -11,9 +11,9 @@
 #' are
 #' `{proj}_metadata_{group}_C2_{path-row}_v{run_date}.csv` and
 #' `{proj}_site_{group}_C2_SRST_{label}_{path-row}_{chunk}_v{run_date}.csv`.
-#' In the v2026-10-29 pull, every path-row had files for both mission groups,
-#' but three path-rows were each missing one chunk, which a check of only the
-#' presence of a site file would not have found.
+#' Every chunk is checked because a path-row can have files for both mission
+#' groups and still be missing a chunk (seen in testing), which a check of only
+#' the presence of a site file would not find.
 #'
 #' @param drive_contents dribble of the GEE export folder on Drive
 #' @param locations data frame of the sites sent to EE, with a row for each

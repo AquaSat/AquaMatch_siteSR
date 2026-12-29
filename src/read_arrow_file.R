@@ -2,7 +2,7 @@
 #'
 #' @description
 #' Reads a Parquet or feather (Arrow IPC) file, by file extension. The collated
-#' files (-c-) are Parquet files (including those published for v2026-10-29);
+#' files (-c-) are Parquet files (including those published for v2026-12-22);
 #' feather files from earlier versions of this workflow are also read, so the
 #' -d- functions that read the collated files use this function.
 #'

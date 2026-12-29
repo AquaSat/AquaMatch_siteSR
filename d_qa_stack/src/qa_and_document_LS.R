@@ -281,9 +281,9 @@ qa_and_document_LS <- function(mission_info,
 #' only, not a mask). It is 0 by construction for DSWE1 and DSWE3: those classes
 #' require either the partial surface water 1 test (Swir1 < 0.09) or test 2
 #' (Swir2 < 0.1), which conflicts with the flag. The DSWE1a algal pixels are not
-#' constrained this way, so it can be non-zero, but rarely: in the v2026-10-29
-#' collated files it was 0 in all 126,453,556 DSWE1 records and in all but 40 of
-#' 126,955,590 DSWE1a records (all Landsat 5, at most 3 pixels).
+#' constrained this way, so it can be non-zero, but rarely: in the v2026-12-22
+#' collated files it was 0 in all 130,332,023 DSWE1 records and in all but 41 of
+#' 130,849,951 DSWE1a records (all Landsat 5, at most 3 pixels).
 #'
 #' @param tbl Arrow Table chunk of a collated file
 #' @param fp file path the chunk came from (used for the DSWE setting)

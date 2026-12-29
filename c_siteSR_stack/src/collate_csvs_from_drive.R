@@ -4,13 +4,13 @@
 #' The siteSR GEE pull exports thousands of .csv files to Drive: scene metadata
 #' files, and site files per mission group (LS457, LS89), WRS path-row, and
 #' chunk of sites. Each site file summarizes all DSWE variants (e.g.
-#' siteSR_site_LS89_C2_SRST_DSWEcombo1-1a_029027_0_v2026-10-29.csv), with
+#' siteSR_site_LS89_C2_SRST_DSWEcombo1-1a_029027_0_v2026-12-22.csv), with
 #' the columns for each variant prefixed with the variant name and two
 #' underscores (e.g. "DSWE1a__med_Blue").
 #'
 #' These functions download the raw files one at a time, add their rows to the
 #' collated files, and delete each raw file once its rows are read, so that the
-#' raw files (~260 GB for v2026-10-29) are never all on disk at once. Collated
+#' raw files (~139 GB for v2026-12-22) are never all on disk at once. Collated
 #' files are zstd-compressed Parquet files saved in
 #' `c_siteSR_stack/mid/{run_date}/`: one metadata file per mission group, and
 #' one site file per mission, first two digits of the WRS path, and DSWE
@@ -41,7 +41,7 @@
 #' without a summary for the variant (no `med_Blue`) are dropped. A `source`
 #' column holds the name of the per-variant file that previous versions made
 #' when splitting the site files (e.g.
-#' siteSR_site_LS89_C2_SRST_DSWE1_029027_0_v2026-10-29.csv). Site files
+#' siteSR_site_LS89_C2_SRST_DSWE1_029027_0_v2026-12-22.csv). Site files
 #' already exported per variant (e.g. "_DSWE1_") are collated as they are.
 #'
 #' @param drive_contents dribble of the GEE export folder on Drive
