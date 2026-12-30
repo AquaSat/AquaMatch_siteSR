@@ -95,6 +95,9 @@ if (config::get(config = general_config)$run_QA) {
       },
       packages = c("arrow", "data.table", "tidyverse", "viridis", "stringi"),
       pattern = cross(d_mission_identifiers, d_dswe_types),
+      # `format = "file"` tracks the contents of the file, so that the targets that
+      # use it are re-run when it is remade with the same name (same `qa_version`)
+      format = "file",
       deployment = "main" # these are huge, so make sure this runs solo
     ),
 
@@ -114,6 +117,7 @@ if (config::get(config = general_config)$run_QA) {
                                      qa_dir = file.path("d_qa_stack/qa",
                                                         d_qa_version_identifier)),
       pattern = cross(d_mission_identifiers, d_dswe_types),
+      format = "file",
       packages = c("data.table", "tidyverse", "arrow", "stringi"),
       deployment = "main" # these are huge, so make sure this runs solo
     ),
@@ -128,6 +132,7 @@ if (config::get(config = general_config)$run_QA) {
                                             out_path = file.path("d_qa_stack/out",
                                                                  d_qa_version_identifier)),
       pattern = map(d_metadata_files),
+      format = "file",
       packages = c("data.table", "tidyverse", "arrow", "stringi")
     ),
 
@@ -211,6 +216,7 @@ if (config::get(config = general_config)$run_QA) {
                                        out_dir = file.path("d_qa_stack/export",
                                                            d_qa_version_identifier)),
         pattern = map(d_dswe_types),
+        format = "file",
         packages = c("data.table", "tidyverse", "arrow", "stringi")
       ),
 
@@ -228,6 +234,7 @@ if (config::get(config = general_config)$run_QA) {
                                        out_dir = file.path("d_qa_stack/export",
                                                            d_qa_version_identifier)),
         pattern = cross(d_dswe_types, d_unique_huc2),
+        format = "file",
         packages = c("data.table", "tidyverse", "arrow", "stringi"),
         deployment = "main" # each worker would load all site info
       ),
@@ -245,6 +252,7 @@ if (config::get(config = general_config)$run_QA) {
                                        out_dir = file.path("d_qa_stack/export",
                                                            d_qa_version_identifier)),
         pattern = cross(d_dswe_types, d_unique_huc2),
+        format = "file",
         packages = c("data.table", "tidyverse", "arrow", "stringi"),
         deployment = "main" # each worker would load all site info
       ),
@@ -262,6 +270,7 @@ if (config::get(config = general_config)$run_QA) {
                                        out_dir = file.path("d_qa_stack/export",
                                                            d_qa_version_identifier)),
         pattern = cross(d_dswe_types, d_unique_huc2),
+        format = "file",
         packages = c("data.table", "tidyverse", "arrow", "stringi"),
         deployment = "main" # each worker would load all site info
       ),
@@ -279,6 +288,7 @@ if (config::get(config = general_config)$run_QA) {
                                        out_dir = file.path("d_qa_stack/export",
                                                            d_qa_version_identifier)),
         pattern = map(d_dswe_types),
+        format = "file",
         packages = c("data.table", "tidyverse", "arrow", "stringi")
       )
 
