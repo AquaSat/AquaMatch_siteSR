@@ -13,6 +13,7 @@ general_config <- "default"
 # Set up crew controller for multicore processing ------------------------
 
 controller_cores <- crew_controller_local(
+  name = "cores",
   workers = parallel::detectCores()-1,
   seconds_idle = 12
 )
@@ -26,11 +27,22 @@ tar_option_set(
   memory = "transient",
   garbage_collection = TRUE,
   # set up crew controller
-  controller = controller_cores
+  controller = controller_cores,
+  resources = tar_resources(crew = tar_resources_crew(controller = "cores"))
 )
 
 
 # Define targets workflow -------------------------------------------------
+
+# Load the global functions
+tar_source("src/")
+
+# Check general configuration settings: -----------------------------------
+
+# checked when the pipeline is defined (before the groups below read the
+# settings), so problems are caught before any target runs (see
+# src/check_siteSR_config.R)
+check_siteSR_config(config::get(config = general_config))
 
 # Run the R scripts with custom functions:
 tar_source(c("a_compile_sites.R",
@@ -38,9 +50,6 @@ tar_source(c("a_compile_sites.R",
              "c_siteSR_stack.R",
              "d_qa_stack.R"
 ))
-
-# and load the global functions
-tar_source("src/")
 
 # The list of targets/steps
 config_targets <- list(
@@ -56,33 +65,45 @@ config_targets <- list(
   ),
   
   # Check for Google Drive folder for siteSR output path, create it if it
-  # doesn't exist
+  # doesn't exist. The folder is only needed (and only created) when the
+  # configuration sends files to Drive (`share_to_Drive`) or runs Earth Engine
+  # (`run_pekel`, `run_GEE`: the export folders are made in this folder). Download-only
+  # runs do not create anything on the user's Drive.
   tar_target(
     name = check_drive_parent_folder,
-    command = tryCatch({
-      drive_auth(siteSR_config$google_email)
-      drive_ls(siteSR_config$drive_project_folder)
-    }, error = function(e) {
-      drive_mkdir(str_sub(siteSR_config$drive_project_folder, 1, -2))  
-    }),
+    command = {
+      if (siteSR_config$share_to_Drive || siteSR_config$run_pekel || siteSR_config$run_GEE) {
+        tryCatch({
+          drive_auth(siteSR_config$google_email)
+          drive_ls(siteSR_config$drive_project_folder)
+        }, error = function(e) {
+          drive_mkdir(str_sub(siteSR_config$drive_project_folder, 1, -2))  
+        })
+      } else {
+        NULL
+      }
+    },
     packages = "googledrive",
     cue = tar_cue("always")
   ),
   
-  # Check for targets subfolder, create if not present
+  # Check for targets subfolder, create if not present (only when files are
+  # sent to Drive; the path is returned either way, but is only used when
+  # `share_to_Drive` is TRUE)
   tar_target(
     name = check_targets_drive,
     command = {
       check_drive_parent_folder
-      tryCatch({
-        drive_auth(siteSR_config$google_email)
-        drive_ls(paste0(siteSR_config$drive_project_folder, "targets/"))
-      }, error = function(e) {
-        # if the outpath doesn't exist, create it along with a "stable" subfolder
-        drive_mkdir(name = "targets",
-                    path = siteSR_config$drive_project_folder)
-      })
-      return(paste0(siteSR_config$drive_project_folder, "targets/"))
+      if (siteSR_config$share_to_Drive) {
+        tryCatch({
+          drive_auth(siteSR_config$google_email)
+          drive_ls(paste0(siteSR_config$drive_project_folder, "targets/"))
+        }, error = function(e) {
+          drive_mkdir(name = "targets",
+                      path = siteSR_config$drive_project_folder)
+        })
+      }
+      paste0(siteSR_config$drive_project_folder, "targets/")
     },
     packages = "googledrive",
     cue = tar_cue("always")

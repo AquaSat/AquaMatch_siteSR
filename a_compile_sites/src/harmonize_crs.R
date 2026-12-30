@@ -66,13 +66,14 @@ harmonize_crs <- function(sites) {
           in the translate table. Add missing datum to the harmonize_crs script 
           and re-run the pipeline.")
     site_w_epsg <- site_w_epsg %>% 
-      mutate(if_else(is.na(epsg), 4326, epsg))
+      mutate(epsg = if_else(is.na(epsg), 4326, epsg))
   }
   
   # Transform to common CRS WGS84 so we can have a single sf object
   site_sf_unified <- site_w_epsg %>%
-    # Group by CRS 
-    split(f = .$HorizontalCoordinateReferenceSystemDatumName) %>%
+    # Group by EPSG code (not datum name: split() silently drops NA groups, so
+    # sites with a missing datum would be lost)
+    split(f = .$epsg) %>%
     # Transform and re-stack
     map_df(.x = .,
            .f = ~ .x %>%

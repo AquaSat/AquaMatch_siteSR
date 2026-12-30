@@ -11,27 +11,44 @@
 #' filtered in an existing {target} to map over
 #' @param site_source either "WQP" or "NWIS" - indicating which {dataRetrieval} 
 #' function to use
+#' @param max_tries number of times to try the request before stopping
+#' @param retry_wait seconds to wait before trying again, multiplied by the number
+#' of failed tries
 #' 
 #' @returns 
 #' Returns a data frame containing site metadata associated with WQP or NWIS
-#' surface water sites
+#' surface water sites, or NULL for the "Unspecified" code description, which is
+#' not a place that can be requested. For any state or territory, a request that
+#' fails (an error, or no response) is tried again, and the function stops with an
+#' error if it still fails, so that a server outage cannot silently drop a state
+#' from the site list.
 #' 
 #' @note FIPS code value will only work for US states, for that reason, we use the
 #' code descriptions in this function in order to grab for territories, too. This
 #'  code is adapted from 'get_site_info()' used in the AquaMatch Harmonize pipeline.
 #' 
 #' 
-get_site_info <- function(fips_state_code_desc, site_source){
+get_site_info <- function(fips_state_code_desc, site_source, 
+                          max_tries = 4, retry_wait = 30){
   
   if (!site_source %in% c("WQP", "NWIS")) {
     stop("Site source unrecognized. site_source argument must be either 'WQP' or 'NWIS'.")
   }
   
-  # Use safely() when requesting data to prepare for the possibility of failures
-  # also make a list of the surface water location types specific to the site
-  # source argument
+  # "Unspecified" is in the list of code descriptions, but is not a place
+  if (fips_state_code_desc == "Unspecified") return(NULL)
+  
+  # {dataRetrieval} does not recognize the description of the Northern Mariana
+  # Islands (the request fails), but does recognize its codes
+  state_code <- fips_state_code_desc
+  if (fips_state_code_desc == "Northern Mariana Islands") {
+    state_code <- if (site_source == "WQP") "US:69" else "MP"
+  }
+  
+  # Choose the request function and make a list of the surface water location
+  # types specific to the site source argument
   if (site_source == "WQP") {
-    safe_site <- safely(.f = ~whatWQPsites(statecode = .x))
+    request_sites <- whatWQPsites
     filter_param <- sym("MonitoringLocationTypeName")
     filter_list <- c("Stream: Ditch", "Stream", "Stream: Canal", "Stream: Tidal stream",
                      "River/Stream", "River/Stream Intermittent", "River/Stream Perennial",
@@ -46,31 +63,48 @@ get_site_info <- function(fips_state_code_desc, site_source){
                      "Channelized Stream")
     
   } else {
-    safe_site <- safely(.f = ~whatNWISsites(statecode = .x))
+    request_sites <- whatNWISsites
     filter_param <- sym("site_tp_cd")
     # full list of NWIS site types: https://maps.waterdata.usgs.gov/mapper/help/sitetype.html
     filter_list <- c("ES", "LK", "ST", "ST-CA", "ST-DCH")
   }
   
-  # Map pull, returning a list of result/error list item pairs for the state code.
-  # Each result, if not an error, will be a data frame
-  raw_sites <- safe_site(fips_state_code_desc)
+  # Request the sites, and try again if it fails. {dataRetrieval} returns NULL,
+  # not an error, when there is no connection or no usable response, so NULL is a
+  # failure too. A successful request with no sites is a data frame with 0 rows.
+  metadata <- NULL
   
-  # Grab the results list:
-  metadata <- raw_sites$result 
-  
-  # Check for data, and return the dataframe if it's not NULL
-  if (!is.null(metadata)) {
-    metadata <- metadata %>%
-      # filter for site types that include surface water
-      filter(!!filter_param %in%
-               filter_list) %>% 
-      # make sure all columns are character for later collation
-      mutate(across(everything(),
-                     ~ as.character(.))) %>% 
-      # add source column
-      mutate(source = site_source)
-    return(metadata)
+  for (i in seq_len(max_tries)) {
+    failure <- "no response"
+    metadata <- tryCatch(
+      request_sites(statecode = state_code),
+      error = function(e) {
+        failure <<- conditionMessage(e)
+        NULL
+      })
+    if (!is.null(metadata)) break
+    if (i < max_tries) {
+      message(site_source, " site request for ", fips_state_code_desc, 
+              " failed (try ", i, " of ", max_tries, "): ", failure)
+      Sys.sleep(retry_wait * i)
+    }
   }
+  
+  if (is.null(metadata)) {
+    stop("The ", site_source, " site request for ", fips_state_code_desc, 
+         " failed ", max_tries, " times, so its sites would be missing from the ",
+         "site list. Last error: ", failure, 
+         ". Check that the service is available and run the pipeline again.")
+  }
+  
+  metadata %>%
+    # filter for site types that include surface water
+    filter(!!filter_param %in%
+             filter_list) %>% 
+    # make sure all columns are character for later collation
+    mutate(across(everything(),
+                  ~ as.character(.))) %>% 
+    # add source column
+    mutate(source = site_source)
   
 }

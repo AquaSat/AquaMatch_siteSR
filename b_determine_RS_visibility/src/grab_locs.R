@@ -7,6 +7,11 @@
 #' @param type character string indicating which location file to pull, 'pekel'
 #' or 'siteSR'
 #' @param out_folder folder path where the output should be saved
+#' @param file for `type = 'pekel'`, the file path of the .csv of all site 
+#' locations (the file path returned by the `a_save_all_site_locs_local` target,
+#' so that the version of the sites is set in the general configuration file). 
+#' Not used for `type = 'siteSR'`, which reads the file set in the GEE 
+#' configuration file.
 #' 
 #' @returns dataframe of the reformatted location data or the message
 #' 'Not configured to use site locations'. Silently saves 
@@ -14,9 +19,12 @@
 #' acquisition.
 #' 
 #' 
-grab_locs <- function(yaml, type, out_folder) {
+grab_locs <- function(yaml, type, out_folder, file = NULL) {
   if (type == "pekel") {
-    locs <- read_csv(file.path(yaml$pekel_data_dir, yaml$pekel_location_file))
+    if (is.null(file)) {
+      stop("`file` is required for type 'pekel'.", call. = TRUE)
+    }
+    locs <- read_csv(file)
   } else if (type == "siteSR") {
     locs <- read_csv(file.path(yaml$siteSR_data_dir, yaml$siteSR_location_file))
   } else {
